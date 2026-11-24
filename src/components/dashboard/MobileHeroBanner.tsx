@@ -16,6 +16,14 @@ export const MOBILE_HERO_IMAGES = [
   "/images/hero-river.jpg",
   "/images/hero-coast.jpg",
   "/images/hero-hills.jpg",
+  "/images/hero-blossom.jpg",
+  "/images/hero-autumn.jpg",
+  "/images/hero-lagoon.jpg",
+  "/images/hero-snow.jpg",
+  "/images/hero-lavender.jpg",
+  "/images/hero-bamboo.jpg",
+  "/images/hero-dunes.jpg",
+  "/images/hero-aurora.jpg",
 ] as const;
 
 const ROTATE_MS = 2 * 60 * 1000;

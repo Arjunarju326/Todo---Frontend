@@ -27,6 +27,14 @@ export const MOBILE_BG_IMAGES = [
   "/images/mobile-bg/bg-14-canyon.jpg",
   "/images/mobile-bg/bg-15-highlands.jpg",
   "/images/mobile-bg/bg-16-canopy.jpg",
+  "/images/mobile-bg/bg-17-zen.jpg",
+  "/images/mobile-bg/bg-18-alpine.jpg",
+  "/images/mobile-bg/bg-19-wheat.jpg",
+  "/images/mobile-bg/bg-20-palms.jpg",
+  "/images/mobile-bg/bg-21-pines.jpg",
+  "/images/mobile-bg/bg-22-ice.jpg",
+  "/images/mobile-bg/bg-23-tea.jpg",
+  "/images/mobile-bg/bg-24-stars.jpg",
 ] as const;
 
 export const MOBILE_BG_ROTATE_MS = 2 * 60 * 1000;

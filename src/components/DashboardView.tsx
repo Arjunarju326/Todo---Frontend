@@ -24,6 +24,7 @@ import HabitStreak from "./dashboard/HabitStreak";
 import QuickNotes from "./dashboard/QuickNotes";
 import DayProgressRing from "./dashboard/DayProgressRing";
 import MobileHeroBanner from "./dashboard/MobileHeroBanner";
+import { SMRTI_AVATARS } from "@/lib/smrtiAvatars";
 
 interface DashboardProps {
   data: any;
@@ -31,6 +32,9 @@ interface DashboardProps {
   onTaskToggle: (taskId: string, currentStatus: string) => void;
   onRefresh: () => void;
   onOpenQuickAdd?: () => void;
+  nivaDashOpen?: boolean;
+  onOpenNiva?: () => void;
+  onCloseNiva?: () => void;
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -77,6 +81,9 @@ export default function DashboardView({
   onNavigate,
   onTaskToggle,
   onOpenQuickAdd,
+  nivaDashOpen = false,
+  onOpenNiva,
+  onCloseNiva,
 }: DashboardProps) {
   const stats = data?.stats || {};
   const settings = data?.settings || {};
@@ -337,6 +344,29 @@ export default function DashboardView({
         </div>
 
         <div className="flex items-center justify-end gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => onOpenNiva?.()}
+            aria-label="Open Niva Daily Life Dashboard"
+            title="Niva — Daily Life"
+            className={`relative hidden md:inline-flex items-center gap-2 h-9 pl-1 pr-3 rounded-full border transition-all duration-150 cursor-pointer df-focus-ring ${
+              nivaDashOpen
+                ? "bg-[#e8f2e6] border-[#b7cbb7] shadow-sm"
+                : "bg-white border-[var(--card-border)] hover:bg-[var(--accent-mint)] hover:border-[#c5d9c5]"
+            }`}
+          >
+            <span className="w-7 h-7 rounded-full overflow-hidden border border-white shadow-sm bg-[#dce9d6] shrink-0 ring-1 ring-[#c5d9c5]/80">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={SMRTI_AVATARS.winking}
+                alt=""
+                className="w-full h-full object-cover object-top"
+              />
+            </span>
+            <span className="text-[12px] font-bold text-[var(--sidebar-end)] pr-0.5">
+              Niva
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate("inbox")}

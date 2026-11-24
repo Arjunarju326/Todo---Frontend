@@ -20,6 +20,7 @@ import {
   LogOut,
   Brain,
 } from "lucide-react";
+import { SMRTI_AVATARS } from "@/lib/smrtiAvatars";
 
 export type NavTab =
   | "dashboard"
@@ -49,6 +50,7 @@ interface NavbarProps {
   activeSection?: NavSection;
   setActiveTab: (tab: NavTab, section?: NavSection) => void;
   onOpenQuickAdd: () => void;
+  onOpenNiva?: () => void;
   onLogout?: () => void;
   dbConnected: boolean;
   overdueCount: number;
@@ -82,6 +84,7 @@ export default function Navbar({
   activeSection = null,
   setActiveTab,
   onOpenQuickAdd,
+  onOpenNiva,
   onLogout,
   overdueCount,
   userName = "Arjun",
@@ -157,7 +160,7 @@ export default function Navbar({
     { id: "habits", label: "Habits", icon: Flame },
     { id: "inbox", label: "Notes & Inbox", icon: StickyNote },
     { id: "reports", label: "Reports", icon: BarChart3 },
-    { id: "smrti", label: "Smrti", icon: Brain },
+    { id: "smrti", label: "Niva", icon: Brain },
     { id: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -543,6 +546,22 @@ export default function Navbar({
             </h2>
           </div>
           <div className="flex items-center gap-2.5">
+            {onOpenNiva ? (
+              <button
+                type="button"
+                onClick={onOpenNiva}
+                aria-label="Open Niva Daily Life Dashboard"
+                title="Niva"
+                className="w-9 h-9 rounded-full overflow-hidden border-2 border-white shadow-sm bg-[#dce9d6] cursor-pointer df-focus-ring ring-1 ring-[#c5d9c5]/70"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={SMRTI_AVATARS.winking}
+                  alt=""
+                  className="w-full h-full object-cover object-top"
+                />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => go("inbox")}

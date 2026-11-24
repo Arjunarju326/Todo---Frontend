@@ -17,6 +17,7 @@ import SmrtiView from "@/components/SmrtiView";
 import SmrtiPopup from "@/components/assistant/SmrtiPopup";
 import QuickAddModal from "@/components/QuickAddModal";
 import MobileAtmosphereBackground from "@/components/MobileAtmosphereBackground";
+import NivaDailyLifeDashboard from "@/components/dashboard/NivaDailyLifeDashboard";
 import { useAuth } from "@/lib/auth";
 import { useMobileAtmosphere } from "@/lib/mobileAtmosphere";
 
@@ -45,6 +46,7 @@ export default function Home() {
   const [dashboardData, setDashboardData] = useState<any>(emptyDashboard);
   const [loading, setLoading] = useState(true);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [nivaDashOpen, setNivaDashOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -129,6 +131,7 @@ export default function Home() {
         activeSection={activeSection}
         setActiveTab={navigate}
         onOpenQuickAdd={() => setQuickAddOpen(true)}
+        onOpenNiva={() => setNivaDashOpen(true)}
         onLogout={handleLogout}
         dbConnected={dashboardData?.dbStatus?.connected ?? true}
         overdueCount={dashboardData?.stats?.overdueCount || 0}
@@ -160,6 +163,9 @@ export default function Home() {
                 onTaskToggle={handleTaskToggle}
                 onRefresh={fetchDashboardData}
                 onOpenQuickAdd={() => setQuickAddOpen(true)}
+                nivaDashOpen={nivaDashOpen}
+                onOpenNiva={() => setNivaDashOpen(true)}
+                onCloseNiva={() => setNivaDashOpen(false)}
               />
             )}
 
@@ -200,7 +206,18 @@ export default function Home() {
               />
             )}
 
-            {activeTab === "smrti" && <SmrtiView />}
+            {activeTab === "smrti" && (
+              <SmrtiView
+                onNavigate={(tab) => navigate(tab as NavTab)}
+                onOpenQuickAdd={() => setQuickAddOpen(true)}
+                userName={
+                  dashboardData?.settings?.userName ||
+                  user?.displayName ||
+                  user?.username ||
+                  "You"
+                }
+              />
+            )}
 
             {activeTab === "settings" && (
               <SettingsView
@@ -212,6 +229,16 @@ export default function Home() {
           </div>
         )}
       </main>
+
+      <NivaDailyLifeDashboard
+        open={nivaDashOpen}
+        onClose={() => setNivaDashOpen(false)}
+        userName={displayName}
+        onNavigate={(tab) => navigate(tab as NavTab)}
+        dueToday={dashboardData?.stats?.dueTodayCount || 0}
+        overdue={dashboardData?.stats?.overdueCount || 0}
+        openTasks={dashboardData?.stats?.openCount || 0}
+      />
 
       <SmrtiPopup
         enabled={!loading && !!user && activeTab !== "smrti"}

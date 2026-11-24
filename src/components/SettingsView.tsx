@@ -5,12 +5,43 @@ import {
   Settings,
   Database,
   User,
+  Users,
   RefreshCw,
   LogOut,
   ImageIcon,
+  Beaker,
 } from "lucide-react";
+import Link from "next/link";
 import MobileHeroBanner from "./dashboard/MobileHeroBanner";
 import { useMobileAtmosphere } from "@/lib/mobileAtmosphere";
+import { useAuth } from "@/lib/auth";
+
+type AdminUserRow = {
+  id: number;
+  username: string;
+  displayName: string;
+  email?: string;
+  isActive: boolean;
+  isSuperAdmin?: boolean;
+  dateJoined?: string | null;
+  lastLogin?: string | null;
+  recentlyActive?: boolean;
+};
+
+function fmtDate(iso?: string | null) {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+}
 
 export default function SettingsView({
   onRefreshDashboard,
@@ -21,6 +52,8 @@ export default function SettingsView({
   onLogout?: () => void;
   onNavigate?: (tab: "growth" | "habits" | "inbox" | "reports" | "smrti") => void;
 }) {
+  const { user } = useAuth();
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
   const [settings, setSettings] = useState({
     userName: "Arjun",
     monthlyIncome: 0,
@@ -30,6 +63,8 @@ export default function SettingsView({
     timezone: "Asia/Kolkata",
   });
   const [dbStatus, setDbStatus] = useState<any>(null);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -46,7 +81,7 @@ export default function SettingsView({
       const data = await res.json();
       if (data.success) {
         setSettings(data.settings);
-        setDbStatus(data.dbStatus);
+        setDbStatus(data.dbStatus || null);
       }
     } catch (err) {
       console.error(err);
@@ -55,9 +90,29 @@ export default function SettingsView({
     }
   };
 
+  const fetchUsers = async () => {
+    if (!isSuperAdmin) return;
+    setUsersLoading(true);
+    try {
+      const res = await fetch("/api/admin/users", { credentials: "include" });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsers(data.users || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  useEffect(() => {
+    if (isSuperAdmin) fetchUsers();
+  }, [isSuperAdmin]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,6 +177,31 @@ export default function SettingsView({
         </div>
       )}
 
+      {isSuperAdmin ? (
+        <div className="df-card df-card-lift p-4 rounded-3xl flex items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-mint)] text-[var(--sidebar)] flex items-center justify-center shrink-0">
+              <Beaker className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-[var(--sidebar-end)]">
+                Niva Intelligence Lab
+              </h3>
+              <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 leading-relaxed">
+                Developer eval harness — run the 100-scenario suite without changing
+                production chat.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/lab"
+            className="shrink-0 h-9 px-3 rounded-xl bg-[var(--sidebar)] text-white text-xs font-bold inline-flex items-center df-focus-ring"
+          >
+            Open Lab
+          </Link>
+        </div>
+      ) : null}
+
       {onNavigate && (
         <div className="df-card df-card-lift p-4 rounded-3xl space-y-3 md:hidden">
           <h3 className="text-sm font-bold text-[var(--sidebar-end)]">
@@ -134,7 +214,7 @@ export default function SettingsView({
                 { id: "habits" as const, label: "Habits" },
                 { id: "inbox" as const, label: "Inbox" },
                 { id: "reports" as const, label: "Reports" },
-                { id: "smrti" as const, label: "Smrti" },
+                { id: "smrti" as const, label: "Niva" },
               ] as const
             ).map((item) => (
               <button
@@ -191,52 +271,168 @@ export default function SettingsView({
         </p>
       </div>
 
-      {/* PostgreSQL Live Connection Card */}
-      <div className="df-card df-card-lift p-5 rounded-3xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#E6EDE3] text-[#2F4D2E] flex items-center justify-center">
-              <Database className="w-5 h-5" />
+      {/* Dayflow users — superadmin (Arjun) only */}
+      {isSuperAdmin ? (
+        <div className="df-card df-card-lift p-5 rounded-3xl space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#E6EDE3] text-[#2F4D2E] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#1A1D20]">
+                  Dayflow users
+                </h3>
+                <p className="text-xs text-[#787E86]">
+                  Joined date, last login, and active status ({users.length})
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={fetchUsers}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#EAE5DC] text-xs text-[#1A1D20] hover:bg-[#EAE5DC] transition-colors cursor-pointer shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${usersLoading ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </button>
+          </div>
+          <div className="overflow-x-auto border-t border-[#EAE5DC] pt-3">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[#8E949D]">
+                <tr>
+                  <th className="py-1.5 font-semibold">User</th>
+                  <th className="py-1.5 font-semibold">Joined</th>
+                  <th className="py-1.5 font-semibold">Last login</th>
+                  <th className="py-1.5 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr
+                    key={u.id}
+                    className="border-t border-[#F0EBE3] align-top"
+                  >
+                    <td className="py-2">
+                      <p className="font-semibold text-[#1A1D20]">
+                        {u.displayName}
+                        {u.isSuperAdmin ? (
+                          <span className="ml-1.5 text-[10px] font-bold text-[var(--sidebar)]">
+                            admin
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-[10px] text-[#8E949D]">@{u.username}</p>
+                    </td>
+                    <td className="py-2 text-[#1A1D20] whitespace-nowrap">
+                      {fmtDate(u.dateJoined)}
+                    </td>
+                    <td className="py-2 text-[#1A1D20] whitespace-nowrap">
+                      {u.lastLogin ? fmtDate(u.lastLogin) : "Never"}
+                    </td>
+                    <td className="py-2">
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          u.isActive ? "text-[#2F4D2E]" : "text-[#C4382B]"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            u.isActive ? "bg-[#3D6938]" : "bg-[#C4382B]"
+                          }`}
+                        />
+                        {u.isActive ? "Active" : "Inactive"}
+                      </span>
+                      {u.recentlyActive ? (
+                        <p className="text-[10px] text-[#8E949D] mt-0.5">
+                          Seen ≤30d
+                        </p>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!users.length ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="py-3 text-[#8E949D]"
+                    >
+                      {usersLoading ? "Loading…" : "No users found."}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* PostgreSQL diagnostics — superadmin (Arjun) only */}
+      {isSuperAdmin ? (
+        <div className="df-card df-card-lift p-5 rounded-3xl space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#E6EDE3] text-[#2F4D2E] flex items-center justify-center">
+                <Database className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#1A1D20] flex items-center gap-2">
+                  <span>PostgreSQL Database</span>
+                  <span className="w-2 h-2 rounded-full bg-[#3D6938] animate-pulse" />
+                </h3>
+                <p className="text-xs text-[#787E86]">
+                  {dbStatus?.name
+                    ? `Database: ${dbStatus.name} (${dbStatus.host || "127.0.0.1"})`
+                    : "PostgreSQL (tododb)"}
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={fetchSettings}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#EAE5DC] text-xs text-[#1A1D20] hover:bg-[#EAE5DC] transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+              <span>Test Ping</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#EAE5DC] text-xs">
+            <div>
+              <span className="text-[#8E949D] text-[10px] uppercase font-semibold">
+                Status
+              </span>
+              <p className="text-[#2F4D2E] font-bold mt-0.5">Connected (Active)</p>
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[#1A1D20] flex items-center gap-2">
-                <span>PostgreSQL Database</span>
-                <span className="w-2 h-2 rounded-full bg-[#3D6938] animate-pulse" />
-              </h3>
-              <p className="text-xs text-[#787E86]">
-                {dbStatus?.name ? `Database: ${dbStatus.name} (${dbStatus.host || "127.0.0.1"})` : "PostgreSQL (tododb)"}
+              <span className="text-[#8E949D] text-[10px] uppercase font-semibold">
+                Database
+              </span>
+              <p className="text-[#1A1D20] font-mono mt-0.5">
+                {dbStatus?.name || "task_finance_organizer"}
               </p>
             </div>
-          </div>
-
-          <button
-            onClick={fetchSettings}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#EAE5DC] text-xs text-[#1A1D20] hover:bg-[#EAE5DC] transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Test Ping</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#EAE5DC] text-xs">
-          <div>
-            <span className="text-[#8E949D] text-[10px] uppercase font-semibold">Status</span>
-            <p className="text-[#2F4D2E] font-bold mt-0.5">Connected (Active)</p>
-          </div>
-          <div>
-            <span className="text-[#8E949D] text-[10px] uppercase font-semibold">Database</span>
-            <p className="text-[#1A1D20] font-mono mt-0.5">{dbStatus?.name || "task_finance_organizer"}</p>
-          </div>
-          <div>
-            <span className="text-[#8E949D] text-[10px] uppercase font-semibold">Latency</span>
-            <p className="text-[#1A1D20] font-mono mt-0.5">{dbStatus?.latencyMs ? `${dbStatus.latencyMs} ms` : "Fast"}</p>
-          </div>
-          <div>
-            <span className="text-[#8E949D] text-[10px] uppercase font-semibold">Environment</span>
-            <p className="text-[#1A1D20] font-mono mt-0.5">Atlas M0 Cloud</p>
+            <div>
+              <span className="text-[#8E949D] text-[10px] uppercase font-semibold">
+                Latency
+              </span>
+              <p className="text-[#1A1D20] font-mono mt-0.5">
+                {dbStatus?.latencyMs ? `${dbStatus.latencyMs} ms` : "Fast"}
+              </p>
+            </div>
+            <div>
+              <span className="text-[#8E949D] text-[10px] uppercase font-semibold">
+                Environment
+              </span>
+              <p className="text-[#1A1D20] font-mono mt-0.5">Atlas M0 Cloud</p>
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
 
       {/* Financial & User Settings Form */}
       <form

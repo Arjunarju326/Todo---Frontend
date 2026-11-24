@@ -15,6 +15,8 @@ export type AuthUser = {
   email: string;
   displayName: string;
   currency: string;
+  isStaff?: boolean;
+  isSuperAdmin?: boolean;
 };
 
 type AuthContextValue = {

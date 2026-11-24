@@ -101,7 +101,7 @@ export default function LoginPage() {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="arjun"
+              placeholder="arju"
               autoComplete="username"
               required
               className="w-full h-11 px-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] text-sm text-[var(--sidebar-end)] outline-none focus:border-[#b7cbb7] focus:ring-2 focus:ring-[var(--accent-sage)]/40"
