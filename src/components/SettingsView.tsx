@@ -25,6 +25,7 @@ type AdminUserRow = {
   isSuperAdmin?: boolean;
   dateJoined?: string | null;
   lastLogin?: string | null;
+  lastActivity?: string | null;
   recentlyActive?: boolean;
 };
 
@@ -284,7 +285,7 @@ export default function SettingsView({
                   Dayflow users
                 </h3>
                 <p className="text-xs text-[#787E86]">
-                  Joined date, last login, and active status ({users.length})
+                  Joined date, last activity, and active status ({users.length})
                 </p>
               </div>
             </div>
@@ -305,6 +306,7 @@ export default function SettingsView({
                 <tr>
                   <th className="py-1.5 font-semibold">User</th>
                   <th className="py-1.5 font-semibold">Joined</th>
+                  <th className="py-1.5 font-semibold">Last activity</th>
                   <th className="py-1.5 font-semibold">Last login</th>
                   <th className="py-1.5 font-semibold">Status</th>
                 </tr>
@@ -328,6 +330,13 @@ export default function SettingsView({
                     </td>
                     <td className="py-2 text-[#1A1D20] whitespace-nowrap">
                       {fmtDate(u.dateJoined)}
+                    </td>
+                    <td className="py-2 text-[#1A1D20] whitespace-nowrap">
+                      {u.lastActivity
+                        ? fmtDate(u.lastActivity)
+                        : u.lastLogin
+                          ? fmtDate(u.lastLogin)
+                          : "Never"}
                     </td>
                     <td className="py-2 text-[#1A1D20] whitespace-nowrap">
                       {u.lastLogin ? fmtDate(u.lastLogin) : "Never"}
@@ -356,7 +365,7 @@ export default function SettingsView({
                 {!users.length ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       className="py-3 text-[#8E949D]"
                     >
                       {usersLoading ? "Loading…" : "No users found."}

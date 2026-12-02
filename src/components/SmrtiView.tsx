@@ -17,9 +17,11 @@ import {
   Target,
   BarChart3,
   BookOpen,
-  Bookmark,
   Paperclip,
   Brain,
+  ThumbsUp,
+  ThumbsDown,
+  DatabaseZap,
 } from "lucide-react";
 import {
   SMRTI_AVATARS,
@@ -60,6 +62,10 @@ type ChatMessage = {
   memoriesSaved?: string[];
   showQuickActions?: boolean;
   offerQuickActions?: boolean;
+  /** The user message this reply answers + routing intent — used for 👍/👎 feedback. */
+  userMessage?: string;
+  intent?: string;
+  feedback?: 1 | -1 | null;
   responseType?: string;
   sources?: NivaSource[];
   actions?: NivaAction[];
@@ -92,6 +98,19 @@ type ChatMessage = {
   } | null;
 };
 
+type NivaInsight = { id: number; kind: string; text: string; importance: number };
+type SyncResult = {
+  dataSeen?: {
+    tasksOpen?: number;
+    tasksDone?: number;
+    transactions?: number;
+    memories?: number;
+  };
+  insights: NivaInsight[];
+  learned: string[];
+};
+type LiveNewsItem = { title: string; blurb: string; url: string };
+
 type MemoryRow = {
   id: number;
   title: string;
@@ -107,33 +126,6 @@ type SmrtiViewProps = {
 };
 
 const HERO_IMG = "/images/hero-hills.jpg";
-
-const FALLBACK_NEWS = [
-  {
-    id: "n1",
-    tag: "Tech",
-    tagClass: "bg-emerald-100 text-emerald-800",
-    title: "AI tools that speed up Python learning this week",
-    blurb: "Pick one workflow and practice it for 20 minutes.",
-    tone: "from-[#dce9d6] to-[#c5d9bc]",
-  },
-  {
-    id: "n2",
-    tag: "Business",
-    tagClass: "bg-amber-100 text-amber-900",
-    title: "India startup funding pulse — what to watch",
-    blurb: "Scan headlines, then note one takeaway for your goals.",
-    tone: "from-[#f3e4cf] to-[#e8d3b4]",
-  },
-  {
-    id: "n3",
-    tag: "Health",
-    tagClass: "bg-sky-100 text-sky-900",
-    title: "Focus better with short outdoor resets",
-    blurb: "A 10-minute walk between deep-work blocks helps retention.",
-    tone: "from-[#d7e8f0] to-[#c2d8e4]",
-  },
-];
 
 const RECS = [
   {
@@ -170,6 +162,19 @@ const RECS = [
   },
 ];
 
+/** Client hard-stop so "Niva is thinking…" cannot lock the chat forever. */
+const CHAT_REQUEST_TIMEOUT_MS = 75_000;
+
+function isAbortError(err: unknown) {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (typeof err === "object" &&
+      err !== null &&
+      "name" in err &&
+      (err as { name?: string }).name === "AbortError")
+  );
+}
+
 export default function SmrtiView({
   onNavigate,
   onOpenQuickAdd,
@@ -189,18 +194,67 @@ export default function SmrtiView({
   const [inputMode, setInputMode] = useState<"chat" | "capture">("chat");
   const [tellReply, setTellReply] = useState("");
   const [createdTaskTitle, setCreatedTaskTitle] = useState("");
-  const [savedNews, setSavedNews] = useState<Record<string, boolean>>({});
   const [memoriesOpen, setMemoriesOpen] = useState(false);
   const [memories, setMemories] = useState<MemoryRow[]>([]);
   const [memoriesBusy, setMemoriesBusy] = useState(false);
   const [editingMemoryId, setEditingMemoryId] = useState<number | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
+  const [liveNews, setLiveNews] = useState<LiveNewsItem[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [correctionFor, setCorrectionFor] = useState<string | null>(null);
+  const [correctionText, setCorrectionText] = useState("");
 
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const chatThreadRef = useRef<HTMLDivElement>(null);
   const newsRef = useRef<HTMLElement>(null);
   const recsRef = useRef<HTMLElement>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const chatTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatAbortReasonRef = useRef<"timeout" | "cancel" | null>(null);
+
+  const clearChatRequestGuards = useCallback(() => {
+    if (chatTimeoutRef.current) {
+      clearTimeout(chatTimeoutRef.current);
+      chatTimeoutRef.current = null;
+    }
+  }, []);
+
+  const cancelChatRequest = useCallback(() => {
+    chatAbortReasonRef.current = "cancel";
+    clearChatRequestGuards();
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+    }
+    setChatBusy(false);
+    setAddingTaskId(null);
+    setPose("explaining");
+  }, [clearChatRequestGuards]);
+
+  const beginChatRequest = useCallback(() => {
+    clearChatRequestGuards();
+    chatAbortReasonRef.current = null;
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    chatTimeoutRef.current = setTimeout(() => {
+      chatAbortReasonRef.current = "timeout";
+      controller.abort();
+    }, CHAT_REQUEST_TIMEOUT_MS);
+    return controller;
+  }, [clearChatRequestGuards]);
+
+  useEffect(() => {
+    return () => {
+      clearChatRequestGuards();
+      chatAbortRef.current?.abort();
+    };
+  }, [clearChatRequestGuards]);
 
   const displayName =
     briefing?.profile?.user_name?.trim() || userName.trim() || "You";
@@ -231,6 +285,85 @@ export default function SmrtiView({
   useEffect(() => {
     load(false);
   }, [load]);
+
+  // Live headlines for the "Latest News" card (real search, not canned text).
+  const loadNews = useCallback(async () => {
+    try {
+      setNewsLoading(true);
+      const res = await fetch("/api/niva/news", { credentials: "include" });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.items)) {
+        setLiveNews(data.items as LiveNewsItem[]);
+      }
+    } catch {
+      /* keep fallback cards */
+    } finally {
+      setNewsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadNews(), 0);
+    return () => window.clearTimeout(t);
+  }, [loadNews]);
+
+  // Sync: let Niva read my Dayflow data, find patterns, and learn from the web.
+  const runSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setError("");
+    setPose("thinking");
+    try {
+      const res = await fetch("/api/niva/sync", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setError(typeof data.error === "string" ? data.error : "Sync failed");
+        setPose("explaining");
+        return;
+      }
+      setSyncResult({
+        dataSeen: data.dataSeen,
+        insights: Array.isArray(data.insights) ? data.insights : [],
+        learned: Array.isArray(data.learned?.learned) ? data.learned.learned : [],
+      });
+      setPose("completed");
+    } catch {
+      setError("Could not sync with Niva");
+      setPose("explaining");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  // 👍 / 👎 — thumbs-down opens a correction box so Niva can avoid the mistake next time.
+  const sendFeedback = async (msg: ChatMessage, rating: 1 | -1, correction = "") => {
+    setChatMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, feedback: rating } : m))
+    );
+    setCorrectionFor(null);
+    setCorrectionText("");
+    try {
+      await fetch("/api/niva/feedback", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rating,
+          message: msg.userMessage || "",
+          reply: msg.content,
+          correction,
+          intent: msg.intent || "",
+        }),
+      });
+    } catch {
+      /* feedback is best-effort */
+    }
+  };
 
   // Pick up recommendation prompts from Niva Daily Life Dashboard
   useEffect(() => {
@@ -293,11 +426,13 @@ export default function SmrtiView({
     setChatBusy(true);
     setPose("thinking");
     setError("");
+    const controller = beginChatRequest();
     try {
       const res = await fetch("/api/assistant/chat", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           message: text,
           history: nextHistory.map((m) => ({
@@ -306,51 +441,74 @@ export default function SmrtiView({
           })),
         }),
       });
-      const data = await res.json();
+      let data: Record<string, unknown> = {};
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error("bad_json");
+      }
       if (!data.success) {
-        setError(data.error || "Niva could not reply");
+        setError(
+          typeof data.error === "string" && data.error
+            ? data.error
+            : "Niva could not reply"
+        );
         setPose("explaining");
         return;
       }
       const createdTitles = Array.isArray(data.tasks)
-        ? data.tasks.map((t: { title?: string }) => t.title).filter(Boolean)
+        ? data.tasks
+            .map((t: { title?: string }) => t.title)
+            .filter((t): t is string => Boolean(t))
         : [];
       const memoryTitles = Array.isArray(data.memoriesSaved)
         ? data.memoriesSaved
             .map((m: { title?: string }) => m.title)
-            .filter(Boolean)
+            .filter((t): t is string => Boolean(t))
         : [];
       const responseType = String(data.response_type || data.responseType || "text");
-      const sources = Array.isArray(data.sources) ? data.sources : [];
-      const actions = Array.isArray(data.actions) ? data.actions : [];
+      const sources = (Array.isArray(data.sources) ? data.sources : []) as NivaSource[];
+      const actions = (Array.isArray(data.actions) ? data.actions : []) as NivaAction[];
       const planData =
         responseType === "daily_plan" && data.data && typeof data.data === "object"
-          ? data.data
+          ? (data.data as ChatMessage["planData"])
           : null;
       const learningData =
         (responseType === "learning_plan" || responseType === "learning_progress") &&
         data.data &&
         typeof data.data === "object"
-          ? data.data
+          ? (data.data as ChatMessage["learningData"])
           : null;
       const doubtData =
         responseType === "doubt_answer" && data.data && typeof data.data === "object"
-          ? data.data
+          ? (data.data as ChatMessage["doubtData"])
           : null;
       const weeklyData =
         responseType === "weekly_review" && data.data && typeof data.data === "object"
-          ? data.data
+          ? (data.data as ChatMessage["weeklyData"])
           : null;
+      const suggestedTask =
+        data.tasksCreated
+          ? null
+          : data.suggestedTask && typeof data.suggestedTask === "object"
+            ? (data.suggestedTask as ChatDraftTask)
+            : null;
       setChatMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          content: data.reply || data.response || "Okay.",
-          suggestedTask: data.tasksCreated ? null : data.suggestedTask || null,
+          content:
+            (typeof data.reply === "string" && data.reply) ||
+            (typeof data.response === "string" && data.response) ||
+            "Okay.",
+          suggestedTask,
           tasksCreated: createdTitles,
           memoriesSaved: memoryTitles,
           offerQuickActions: Boolean(data.offerQuickActions) && !data.tasksCreated,
+          userMessage: text,
+          intent: typeof data.intent === "string" ? data.intent : "",
+          feedback: null,
           responseType,
           sources,
           actions,
@@ -365,13 +523,32 @@ export default function SmrtiView({
           ? "completed"
           : "explaining"
       );
-      if (data.tasksCreated) await load(true);
-    } catch {
-      setError("Could not reach Niva");
+      // Don't hold the chat lock while refreshing briefing
+      if (data.tasksCreated) void load(true);
+    } catch (err) {
+      if (isAbortError(err)) {
+        setError(
+          chatAbortReasonRef.current === "cancel"
+            ? "Reply cancelled. You can send again."
+            : "Niva took too long to reply. Try again."
+        );
+      } else {
+        setError("Could not reach Niva");
+      }
       setPose("explaining");
     } finally {
+      clearChatRequestGuards();
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      chatAbortReasonRef.current = null;
       setChatBusy(false);
     }
+  };
+
+  const askNews = () => {
+    focusAsk();
+    void sendChat("What's today's news?");
   };
 
   const captureRemember = async (text: string) => {
@@ -380,20 +557,35 @@ export default function SmrtiView({
     setTellReply("");
     setCreatedTaskTitle("");
     setError("");
+    const controller = beginChatRequest();
     try {
       const res = await fetch("/api/assistant/capture", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({ message: text }),
       });
-      const data = await res.json();
+      let data: Record<string, unknown> = {};
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error("bad_json");
+      }
       if (data.success) {
-        setTellReply(data.reply || "Saved.");
-        const titles = Array.isArray(data.tasks)
-          ? data.tasks.map((t: { title?: string }) => t.title).filter(Boolean)
-          : data.task?.title
-            ? [data.task.title]
+        setTellReply(
+          typeof data.reply === "string" && data.reply ? data.reply : "Saved."
+        );
+        const titles: string[] = Array.isArray(data.tasks)
+          ? data.tasks
+              .map((t: { title?: string }) => t.title)
+              .filter((t): t is string => Boolean(t))
+          : data.task &&
+              typeof data.task === "object" &&
+              data.task !== null &&
+              "title" in data.task &&
+              typeof (data.task as { title?: unknown }).title === "string"
+            ? [(data.task as { title: string }).title]
             : [];
         setCreatedTaskTitle(
           titles.length > 1 ? titles.join(" · ") : titles[0] || ""
@@ -406,20 +598,39 @@ export default function SmrtiView({
           {
             id: `a-cap-${Date.now()}`,
             role: "assistant",
-            content: data.reply || "Saved to your tasks.",
+            content:
+              (typeof data.reply === "string" && data.reply) ||
+              "Saved to your tasks.",
             tasksCreated: titles,
           },
         ]);
         setInputMode("chat");
-        await load(true);
+        void load(true);
       } else {
-        setError(data.error || "Niva could not save that");
+        setError(
+          typeof data.error === "string" && data.error
+            ? data.error
+            : "Niva could not save that"
+        );
         setPose("explaining");
       }
-    } catch {
-      setError("Could not reach Niva");
+    } catch (err) {
+      if (isAbortError(err)) {
+        setError(
+          chatAbortReasonRef.current === "cancel"
+            ? "Save cancelled. You can try again."
+            : "Niva took too long to save that. Try again."
+        );
+      } else {
+        setError("Could not reach Niva");
+      }
       setPose("explaining");
     } finally {
+      clearChatRequestGuards();
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      chatAbortReasonRef.current = null;
       setChatBusy(false);
     }
   };
@@ -429,6 +640,8 @@ export default function SmrtiView({
     setAddingTaskId(msg.id);
     setChatBusy(true);
     setPose("thinking");
+    setError("");
+    const controller = beginChatRequest();
     try {
       const history = chatMessages.map((m) => ({
         role: m.role,
@@ -438,6 +651,7 @@ export default function SmrtiView({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           message: "Add this as a task",
           history,
@@ -445,16 +659,31 @@ export default function SmrtiView({
           draftTask: msg.suggestedTask,
         }),
       });
-      const data = await res.json();
+      let data: Record<string, unknown> = {};
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error("bad_json");
+      }
       if (!data.success) {
-        setError(data.error || "Could not add task");
+        setError(
+          typeof data.error === "string" && data.error
+            ? data.error
+            : "Could not add task"
+        );
         setPose("explaining");
         return;
       }
-      const titles = Array.isArray(data.tasks)
-        ? data.tasks.map((t: { title?: string }) => t.title).filter(Boolean)
-        : data.task?.title
-          ? [data.task.title]
+      const titles: string[] = Array.isArray(data.tasks)
+        ? data.tasks
+            .map((t: { title?: string }) => t.title)
+            .filter((t): t is string => Boolean(t))
+        : data.task &&
+            typeof data.task === "object" &&
+            data.task !== null &&
+            "title" in data.task &&
+            typeof (data.task as { title?: unknown }).title === "string"
+          ? [(data.task as { title: string }).title]
           : [];
       setChatMessages((prev) => [
         ...prev.map((m) =>
@@ -465,17 +694,32 @@ export default function SmrtiView({
         {
           id: `a-task-${Date.now()}`,
           role: "assistant",
-          content: data.reply || `Added “${titles[0] || "task"}”.`,
+          content:
+            (typeof data.reply === "string" && data.reply) ||
+            `Added “${titles[0] || "task"}”.`,
           suggestedTask: null,
           tasksCreated: titles,
         },
       ]);
       setPose("completed");
-      await load(true);
-    } catch {
-      setError("Could not add task");
+      void load(true);
+    } catch (err) {
+      if (isAbortError(err)) {
+        setError(
+          chatAbortReasonRef.current === "cancel"
+            ? "Task add cancelled. You can try again."
+            : "Niva took too long to add that task. Try again."
+        );
+      } else {
+        setError("Could not add task");
+      }
       setPose("explaining");
     } finally {
+      clearChatRequestGuards();
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      chatAbortReasonRef.current = null;
       setChatBusy(false);
       setAddingTaskId(null);
     }
@@ -495,20 +739,6 @@ export default function SmrtiView({
       setReindexing(false);
     }
   };
-
-  const newsItems = [
-    briefing?.newsBite
-      ? {
-          id: "brief-news",
-          tag: "For you",
-          tagClass: "bg-[#e6f0e3] text-[var(--sidebar)]",
-          title: briefing.newsBite,
-          blurb: "From Niva’s daily tip",
-          tone: "from-[#e8f2e6] to-[#d5e6d0]",
-        }
-      : null,
-    ...FALLBACK_NEWS,
-  ].filter(Boolean) as typeof FALLBACK_NEWS;
 
   const chipClass =
     "h-10 px-3.5 rounded-full bg-white/90 border border-white/70 shadow-sm text-[12px] font-semibold text-[var(--sidebar-end)] inline-flex items-center gap-1.5 whitespace-nowrap df-focus-ring cursor-pointer hover:bg-white active:scale-[0.98] transition";
@@ -573,10 +803,22 @@ export default function SmrtiView({
             <button
               type="button"
               className={chipClass}
-              onClick={() => scrollTo(newsRef)}
+              disabled={chatBusy}
+              onClick={askNews}
             >
               <Newspaper className="w-3.5 h-3.5 text-[var(--sidebar)]" />
               Get Latest News
+            </button>
+            <button
+              type="button"
+              className={chipClass}
+              disabled={syncing}
+              onClick={() => void runSync()}
+            >
+              <DatabaseZap
+                className={`w-3.5 h-3.5 text-[var(--sidebar)] ${syncing ? "animate-pulse" : ""}`}
+              />
+              {syncing ? "Syncing…" : "Sync my data"}
             </button>
             <button
               type="button"
@@ -852,6 +1094,82 @@ export default function SmrtiView({
                         ) : null}
                       </div>
                     ) : null}
+
+                    {m.role === "assistant" && m.userMessage ? (
+                      <div className="flex flex-col gap-1.5 pt-0.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Good answer"
+                            aria-pressed={m.feedback === 1}
+                            disabled={m.feedback != null}
+                            onClick={() => void sendFeedback(m, 1)}
+                            className={`h-7 w-7 rounded-full border flex items-center justify-center df-focus-ring cursor-pointer disabled:cursor-default ${
+                              m.feedback === 1
+                                ? "bg-[#e8f2e6] border-[#cfe0cb] text-[var(--sidebar)]"
+                                : "bg-white border-[var(--card-border)] text-[var(--foreground-muted)] hover:text-[var(--sidebar)] disabled:opacity-40"
+                            }`}
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Bad answer"
+                            aria-pressed={m.feedback === -1}
+                            disabled={m.feedback != null}
+                            onClick={() => {
+                              setCorrectionFor(m.id);
+                              setCorrectionText("");
+                            }}
+                            className={`h-7 w-7 rounded-full border flex items-center justify-center df-focus-ring cursor-pointer disabled:cursor-default ${
+                              m.feedback === -1
+                                ? "bg-[#fce8e6] border-[#f0cfcb] text-[#7a2e28]"
+                                : "bg-white border-[var(--card-border)] text-[var(--foreground-muted)] hover:text-[#7a2e28] disabled:opacity-40"
+                            }`}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+                          {m.feedback != null ? (
+                            <span className="text-[10px] text-[var(--foreground-muted)] pl-1">
+                              Thanks — Niva will learn from this.
+                            </span>
+                          ) : null}
+                        </div>
+                        {correctionFor === m.id ? (
+                          <div className="rounded-xl border border-[#f0cfcb] bg-[#fff7f6] p-2 space-y-1.5 w-[min(320px,100%)]">
+                            <label
+                              htmlFor={`fix-${m.id}`}
+                              className="text-[11px] font-semibold text-[#7a2e28]"
+                            >
+                              What should Niva have said? (optional)
+                            </label>
+                            <textarea
+                              id={`fix-${m.id}`}
+                              value={correctionText}
+                              onChange={(e) => setCorrectionText(e.target.value)}
+                              rows={2}
+                              className="w-full px-2 py-1.5 rounded-lg border border-[var(--card-border)] text-[12px] df-focus-ring resize-y bg-white"
+                            />
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void sendFeedback(m, -1, correctionText.trim())}
+                                className="h-7 px-2.5 rounded-md bg-[var(--sidebar)] text-white text-[11px] font-semibold cursor-pointer df-focus-ring"
+                              >
+                                Send
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCorrectionFor(null)}
+                                className="h-7 px-2.5 rounded-md border border-[var(--card-border)] text-[11px] font-semibold cursor-pointer df-focus-ring bg-white"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   {m.role === "user" ? (
@@ -864,9 +1182,18 @@ export default function SmrtiView({
             )}
 
             {chatBusy && !addingTaskId ? (
-              <p className="text-[11px] text-[var(--foreground-muted)] px-1 pl-10">
-                Niva is thinking…
-              </p>
+              <div className="flex items-center gap-3 px-1 pl-10">
+                <p className="text-[11px] text-[var(--foreground-muted)]">
+                  Niva is thinking…
+                </p>
+                <button
+                  type="button"
+                  onClick={() => cancelChatRequest()}
+                  className="text-[11px] font-semibold text-[var(--sidebar)] underline-offset-2 hover:underline cursor-pointer df-focus-ring rounded"
+                >
+                  Cancel
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -940,7 +1267,7 @@ export default function SmrtiView({
           <p className="text-[13px] font-bold text-[var(--sidebar-end)] px-0.5 xl:hidden">
             Quick actions
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3">
             <button
               type="button"
               onClick={() => {
@@ -965,8 +1292,9 @@ export default function SmrtiView({
 
             <button
               type="button"
-              onClick={() => scrollTo(newsRef)}
-              className="df-card rounded-[18px] p-3.5 sm:p-4 text-left flex items-center gap-3 df-focus-ring cursor-pointer group"
+              disabled={chatBusy}
+              onClick={askNews}
+              className="df-card rounded-[18px] p-3.5 sm:p-4 text-left flex items-center gap-3 df-focus-ring cursor-pointer group disabled:opacity-60"
             >
               <span className="w-11 h-11 rounded-2xl bg-[#f8e9d8] text-[#9a5b22] flex items-center justify-center shrink-0">
                 <Newspaper className="w-5 h-5" />
@@ -1000,7 +1328,77 @@ export default function SmrtiView({
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--foreground-muted)] group-hover:text-[var(--sidebar)] shrink-0" />
             </button>
+
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void runSync()}
+              className="df-card rounded-[18px] p-3.5 sm:p-4 text-left flex items-center gap-3 df-focus-ring cursor-pointer group disabled:opacity-60"
+            >
+              <span className="w-11 h-11 rounded-2xl bg-[#dff1ee] text-[#1d5c56] flex items-center justify-center shrink-0">
+                <DatabaseZap className={`w-5 h-5 ${syncing ? "animate-pulse" : ""}`} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-bold text-[var(--sidebar-end)]">
+                  {syncing ? "Syncing your data…" : "Sync my data"}
+                </span>
+                <span className="block text-[11px] text-[var(--foreground-muted)] leading-snug mt-0.5">
+                  Niva reads your tasks &amp; money, spots patterns, and learns.
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--foreground-muted)] group-hover:text-[var(--sidebar)] shrink-0" />
+            </button>
           </div>
+
+          {syncResult ? (
+            <div className="rounded-[18px] bg-[#f4faf3] border border-[#d5e4d2] px-4 py-3 space-y-2">
+              <p className="text-[12px] font-bold text-[var(--sidebar-end)] inline-flex items-center gap-1.5">
+                <DatabaseZap className="w-3.5 h-3.5" />
+                What Niva sees
+              </p>
+              {syncResult.dataSeen ? (
+                <p className="text-[11px] text-[var(--foreground-muted)]">
+                  Read {syncResult.dataSeen.tasksOpen ?? 0} open /{" "}
+                  {syncResult.dataSeen.tasksDone ?? 0} done tasks ·{" "}
+                  {syncResult.dataSeen.transactions ?? 0} transactions ·{" "}
+                  {syncResult.dataSeen.memories ?? 0} memories
+                </p>
+              ) : null}
+              {syncResult.insights.length ? (
+                <ul className="space-y-1.5">
+                  {syncResult.insights.slice(0, 5).map((i) => (
+                    <li
+                      key={i.id}
+                      className="text-[12px] text-[var(--ink)] leading-snug"
+                    >
+                      • {i.text}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[11px] text-[var(--foreground-muted)]">
+                  No clear patterns yet — add tasks with deadlines and a few
+                  expenses, then sync again.
+                </p>
+              )}
+              {syncResult.learned.length ? (
+                <p className="text-[11px] text-[var(--sidebar)] font-semibold">
+                  Just learned: {syncResult.learned.join(" · ")}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                disabled={chatBusy}
+                onClick={() => {
+                  focusAsk();
+                  void sendChat("What are my habits and patterns?");
+                }}
+                className="h-8 px-3 rounded-full bg-white border border-[var(--card-border)] text-[11px] font-semibold text-[var(--sidebar-end)] df-focus-ring cursor-pointer disabled:opacity-60"
+              >
+                Ask Niva about my habits
+              </button>
+            </div>
+          ) : null}
 
           {briefing?.stats ? (
             <div className="hidden xl:block rounded-[18px] bg-[#f3f7f1] border border-[var(--card-border)] px-4 py-3 text-[11px] text-[var(--foreground-muted)] font-medium">
@@ -1021,53 +1419,65 @@ export default function SmrtiView({
           <div className="flex items-center justify-between gap-2 mb-3.5">
             <h2 className="text-[15px] font-bold text-[var(--sidebar-end)] tracking-tight">
               Latest News
+              {liveNews.length > 0 ? (
+                <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#e6f0e3] text-[var(--sidebar)] align-middle">
+                  Live
+                </span>
+              ) : null}
             </h2>
-            <Newspaper className="w-4 h-4 text-[var(--sidebar)]" />
-          </div>
-          <ul className="space-y-3">
-            {newsItems.slice(0, 3).map((item) => (
-              <li
-                key={item.id}
-                className="flex gap-3 items-start rounded-[16px] p-2 -mx-1 hover:bg-[var(--accent-mint)]/60 transition-colors"
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Refresh news"
+                disabled={newsLoading}
+                onClick={() => void loadNews()}
+                className="p-1.5 rounded-lg text-[var(--foreground-muted)] hover:text-[var(--sidebar)] df-focus-ring cursor-pointer disabled:opacity-60"
               >
-                <div
-                  className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${item.tone} shrink-0 border border-white/70`}
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${newsLoading ? "animate-spin" : ""}`}
                 />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.tagClass}`}
-                    >
-                      {item.tag}
-                    </span>
-                  </div>
-                  <p className="text-[13px] font-semibold text-[var(--sidebar-end)] mt-1 leading-snug line-clamp-2">
-                    {item.title}
-                  </p>
-                  <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 line-clamp-1">
-                    {item.blurb}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Save"
-                  onClick={() =>
-                    setSavedNews((prev) => ({
-                      ...prev,
-                      [item.id]: !prev[item.id],
-                    }))
-                  }
-                  className="mt-1 p-1.5 rounded-lg text-[var(--foreground-muted)] hover:text-[var(--sidebar)] df-focus-ring cursor-pointer"
-                >
-                  <Bookmark
-                    className={`w-4 h-4 ${
-                      savedNews[item.id] ? "fill-[var(--sidebar)] text-[var(--sidebar)]" : ""
-                    }`}
-                  />
-                </button>
-              </li>
-            ))}
-          </ul>
+              </button>
+              <Newspaper className="w-4 h-4 text-[var(--sidebar)]" />
+            </div>
+          </div>
+          {liveNews.length > 0 ? (
+            <ul className="space-y-3">
+              {liveNews.slice(0, 4).map((item, idx) => (
+                <li key={`${item.url}-${idx}`}>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block rounded-[16px] p-2 -mx-1 hover:bg-[var(--accent-mint)]/60 transition-colors df-focus-ring"
+                  >
+                    <p className="text-[13px] font-semibold text-[var(--sidebar-end)] leading-snug line-clamp-2">
+                      {item.title}
+                    </p>
+                    {item.blurb ? (
+                      <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 line-clamp-2">
+                        {item.blurb}
+                      </p>
+                    ) : null}
+                    <p className="text-[10px] text-[var(--sidebar)] mt-0.5 truncate">
+                      {(() => {
+                        try {
+                          return new URL(item.url).hostname.replace(/^www\./, "");
+                        } catch {
+                          return item.url;
+                        }
+                      })()}
+                    </p>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-[var(--foreground-muted)]">
+              {newsLoading
+                ? "Fetching live headlines…"
+                : "No live headlines right now. Ask Niva “today’s news” to fetch them."}
+            </p>
+          )}
         </section>
 
         <section
