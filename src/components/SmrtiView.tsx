@@ -186,6 +186,7 @@ export default function SmrtiView({
   const [briefing, setBriefing] = useState<Briefing | null>(null);
   const [loading, setLoading] = useState(true);
   const [reindexing, setReindexing] = useState(false);
+  const [learningProject, setLearningProject] = useState(false);
   const [error, setError] = useState("");
   const [pose, setPose] = useState<SmrtiPose>("greeting");
   const [chatInput, setChatInput] = useState("");
@@ -1526,6 +1527,33 @@ export default function SmrtiView({
             className="h-10 px-4 rounded-2xl border border-[var(--card-border)] bg-white/80 text-[12px] font-semibold text-[var(--sidebar-end)] df-focus-ring cursor-pointer disabled:opacity-60"
           >
             {reindexing ? "Updating memory…" : "Rebuild Niva memory"}
+          </button>
+        ) : null}
+        {isSuperAdmin ? (
+          <button
+            type="button"
+            onClick={async () => {
+              setLearningProject(true);
+              setError("");
+              try {
+                const res = await fetch("/api/niva/learn-project", {
+                  method: "POST",
+                  credentials: "include",
+                  headers: { "Content-Type": "application/json" },
+                  body: "{}",
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) setError(data.error || "Learn Project failed");
+              } catch {
+                setError("Learn Project failed");
+              } finally {
+                setLearningProject(false);
+              }
+            }}
+            disabled={learningProject}
+            className="h-10 px-4 rounded-2xl border border-[var(--card-border)] bg-white/80 text-[12px] font-semibold text-[var(--sidebar-end)] df-focus-ring cursor-pointer disabled:opacity-60"
+          >
+            {learningProject ? "Learning project…" : "Learn Project"}
           </button>
         ) : null}
         {onNavigate ? (

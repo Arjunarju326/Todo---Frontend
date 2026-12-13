@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/lib/auth";
 import {
   CalendarDays,
   Check,
@@ -2158,6 +2159,9 @@ export { NivaApp } from "./PcNiva";
 
 export function SettingsApp({ ws, onLogout }: Props) {
   const { setEnabled, look, setLook } = usePcDesktop();
+  const { user } = useAuth();
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
+  const [learningProject, setLearningProject] = useState(false);
   const [section, setSection] = useState<"appearance" | "wallpaper" | "dock" | "notifications" | "account" | "privacy">("appearance");
   const [userName, setUserName] = useState(ws.settings.userName || "");
   const [note, setNote] = useState("");
@@ -2333,6 +2337,39 @@ export function SettingsApp({ ws, onLogout }: Props) {
                 <span className="absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white translate-x-5" />
               </button>
             </div>
+            {isSuperAdmin ? (
+              <div className="rounded-2xl bg-white border border-black/[0.05] px-4 py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[14px] font-semibold">Learn Project</p>
+                  <p className="text-[12px] text-[#8e8e93]">Index screens and tables so Niva can answer where things live.</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={learningProject}
+                  onClick={async () => {
+                    setLearningProject(true);
+                    setNote("");
+                    try {
+                      const res = await fetch("/api/niva/learn-project", {
+                        method: "POST",
+                        credentials: "include",
+                        headers: { "Content-Type": "application/json" },
+                        body: "{}",
+                      });
+                      const data = await res.json();
+                      setNote(data.success ? "Niva learned the project" : (data.error || "Learn Project failed"));
+                    } catch {
+                      setNote("Learn Project failed");
+                    } finally {
+                      setLearningProject(false);
+                    }
+                  }}
+                  className="h-8 px-3 rounded-lg bg-[#1f6b45] text-white text-[12px] font-semibold disabled:opacity-60"
+                >
+                  {learningProject ? "Learning…" : "Learn"}
+                </button>
+              </div>
+            ) : null}
             <button type="button" onClick={onLogout} className="h-9 px-3 rounded-lg border border-[#f0c9c6] text-[#b4233a] text-[13px] font-semibold">
               Log out
             </button>

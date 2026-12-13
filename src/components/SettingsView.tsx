@@ -72,6 +72,7 @@ export default function SettingsView({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [learning, setLearning] = useState(false);
   const {
     enabled: atmosphereOn,
     setEnabled: setAtmosphereOn,
@@ -238,6 +239,48 @@ export default function SettingsView({
           >
             Open Lab
           </Link>
+        </div>
+      ) : null}
+
+      {isSuperAdmin ? (
+        <div className="df-card df-card-lift p-4 rounded-3xl flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-[var(--sidebar-end)]">Learn Project</h3>
+            <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 leading-relaxed">
+              Teach Niva the current screens and tables so she can answer
+              “where do I…” from the app instead of guessing.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={learning}
+            onClick={async () => {
+              setLearning(true);
+              setMessage("");
+              try {
+                const res = await fetch("/api/niva/learn-project", {
+                  method: "POST",
+                  credentials: "include",
+                  headers: { "Content-Type": "application/json" },
+                  body: "{}",
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                  setMessage(data.error || "Learn Project failed");
+                } else {
+                  const kinds = data.byKind ? Object.entries(data.byKind).map(([k, v]) => `${v} ${k}`).join(", ") : "";
+                  setMessage(kinds ? `Niva learned the project (${kinds}).` : "Niva learned the project.");
+                }
+              } catch {
+                setMessage("Learn Project failed");
+              } finally {
+                setLearning(false);
+              }
+            }}
+            className="shrink-0 h-9 px-3 rounded-xl bg-[var(--sidebar)] text-white text-xs font-bold disabled:opacity-60 df-focus-ring"
+          >
+            {learning ? "Learning…" : "Learn Project"}
+          </button>
         </div>
       ) : null}
 
