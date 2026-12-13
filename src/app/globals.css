@@ -95,6 +95,77 @@ body {
   box-shadow:
     0 28px 70px rgba(12, 18, 16, 0.28),
     0 2px 8px rgba(0, 0, 0, 0.06);
+  animation: pc-window-in 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: 50% 80%;
+}
+.pc-window.pc-smooth {
+  transition:
+    left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease;
+}
+.pc-window.pc-live {
+  transition: none;
+}
+.pc-grip::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid rgba(60, 60, 67, 0.35);
+  border-bottom: 2px solid rgba(60, 60, 67, 0.35);
+  border-radius: 1px;
+}
+@keyframes pc-window-in {
+  from { opacity: 0; transform: scale(0.94) translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.pc-dock button {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pc-dock button:hover,
+.pc-dock button:focus-visible {
+  transform: translateY(-8px) scale(1.08);
+}
+.pc-lights:hover .pc-light-r,
+.pc-lights:hover .pc-light-y,
+.pc-lights:hover .pc-light-g {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.18));
+}
+.pc-window[data-window="niva"] {
+  background: #f4faf6;
+}
+.pc-window[data-window="niva"] > header {
+  background: linear-gradient(180deg, #e7f6ee 0%, #f7fbf8 100%);
+}
+.niva-theme {
+  background:
+    radial-gradient(120% 80% at 0% 0%, #e7f6ee 0%, transparent 55%),
+    #f7fbf8;
+}
+.niva-avatar {
+  animation: niva-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes niva-pop {
+  from { opacity: 0.4; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+.pc-root.pc-dark .pc-window[data-window="niva"] {
+  background: #14241c;
+}
+.pc-root.pc-dark .pc-window[data-window="niva"] > header {
+  background: #1a2e24;
+}
+.pc-root.pc-dark .niva-theme {
+  background: #14241c;
+}
+.pc-root.pc-dark .niva-theme .text-\[\#145c45\],
+.pc-root.pc-dark .niva-theme .text-\[\#3d6b56\] {
+  color: #d7f3e4;
 }
 .pc-window[data-active="true"] {
   box-shadow:

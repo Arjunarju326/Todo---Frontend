@@ -134,24 +134,18 @@ export function AppTile({
   dock?: boolean;
 }) {
   const radius = dock ? Math.round(size * 0.24) : Math.round(size * 0.22);
-  if (dock && id === "niva") {
+  if (id === "niva") {
     return (
       <span
-        className="inline-flex items-center justify-center shadow-[0_6px_14px_rgba(0,0,0,0.18)] bg-gradient-to-b from-[#9ecbff] to-[#5aa2f0]"
+        className="inline-flex overflow-hidden shadow-[0_6px_14px_rgba(0,0,0,0.18)] bg-[#e7f6ee]"
         style={{ width: size, height: size, borderRadius: radius }}
         aria-hidden
       >
-        <svg viewBox="0 0 24 24" width="70%" height="70%">
-          <circle cx="8.2" cy="10" r="1.15" fill="#1c3f6e" />
-          <circle cx="15.8" cy="10" r="1.15" fill="#1c3f6e" />
-          <path
-            d="M8 15.2c1.2 1.4 2.6 2 4 2s2.8-.6 4-2"
-            stroke="#1c3f6e"
-            strokeWidth="1.4"
-            fill="none"
-            strokeLinecap="round"
-          />
-        </svg>
+        <img
+          src="/images/assistant/smrti-winking.webp?v5"
+          alt=""
+          className="w-full h-full object-cover"
+        />
       </span>
     );
   }

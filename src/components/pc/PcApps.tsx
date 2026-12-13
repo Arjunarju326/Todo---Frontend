@@ -12,6 +12,7 @@ import {
   Inbox,
   Plus,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import DonutChart from "@/components/dashboard/DonutChart";
@@ -189,6 +190,17 @@ export function TasksApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
 
   const openDetail = (task: TaskItem) => setSelectedId(task._id);
 
+  const removeTask = async (task: TaskItem) => {
+    if (!window.confirm(`Delete “${task.title}”?`)) return;
+    const ok = await ws.deleteTask(task._id);
+    if (ok) {
+      if (selectedId === task._id) setSelectedId(null);
+      onNotice?.("Task deleted");
+    } else {
+      onNotice?.("Could not delete that task", false);
+    }
+  };
+
   const taskLinks = (task: TaskItem): OpenInAction[] => [
     {
       id: "projects",
@@ -347,6 +359,7 @@ export function TasksApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
                   selected={task._id === selectedId}
                   onToggle={() => ws.toggleTask(task)}
                   onOpen={() => openDetail(task)}
+                  onDelete={() => void removeTask(task)}
                   actions={taskLinks(task)}
                 />
               ))}
@@ -386,6 +399,14 @@ export function TasksApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
                             <span className="text-[10px] font-semibold" style={{ color: categoryMeta(task.category).color }}>
                               {projectName(task)}
                             </span>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${task.title}`}
+                              className="ml-auto w-6 h-6 rounded-md text-[#b4233a] hover:bg-[#fdecee] inline-flex items-center justify-center"
+                              onClick={() => void removeTask(task)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </OpenInMenu>
                       </div>
@@ -401,6 +422,7 @@ export function TasksApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
           task={selected}
           onClose={() => setSelectedId(null)}
           onSave={(body) => ws.updateTask(selected._id, body)}
+          onDelete={() => void removeTask(selected)}
           actions={taskLinks(selected)}
         />
       )}
@@ -413,12 +435,14 @@ function TaskRow({
   selected,
   onToggle,
   onOpen,
+  onDelete,
   actions,
 }: {
   task: TaskItem;
   selected: boolean;
   onToggle: () => void;
   onOpen: () => void;
+  onDelete: () => void;
   actions: OpenInAction[];
 }) {
   const due = parseDate(task.dueDate);
@@ -456,6 +480,14 @@ function TaskRow({
       >
         {projectName(task)}
       </span>
+      <button
+        type="button"
+        aria-label={`Delete ${task.title}`}
+        onClick={onDelete}
+        className="shrink-0 w-7 h-7 rounded-md text-[#b4233a] hover:bg-[#fdecee] inline-flex items-center justify-center"
+      >
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
       </OpenInMenu>
     </li>
   );
@@ -465,11 +497,13 @@ function TaskDetail({
   task,
   onClose,
   onSave,
+  onDelete,
   actions,
 }: {
   task: TaskItem;
   onClose: () => void;
   onSave: (body: Record<string, unknown>) => Promise<boolean>;
+  onDelete: () => void;
   actions: OpenInAction[];
 }) {
   const due = parseDate(task.dueDate);
@@ -586,6 +620,9 @@ function TaskDetail({
         </label>
         <div className="flex items-center gap-2 pt-1">
           <button type="submit" className={greenBtn}>Save</button>
+          <button type="button" onClick={onDelete} className="h-8 px-3 rounded-lg border border-[#f0c9c6] text-[#b4233a] text-[12px] font-semibold inline-flex items-center gap-1.5">
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
           {note && <span className="text-[12px] text-[#1f6b45]">{note}</span>}
         </div>
       </form>
@@ -2060,6 +2097,23 @@ export function NotesApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
               <button type="button" onClick={() => setSelectedId(note._id)} className="min-w-0 flex-1 text-left">
                 <p className="text-[13px] font-semibold">{note.title}</p>
                 {note.content && <p className="text-[12px] text-[#6e6e73] mt-0.5 line-clamp-3">{note.content}</p>}
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${note.title || "note"}`}
+                className="shrink-0 w-7 h-7 rounded-md text-[#b4233a] hover:bg-[#fdecee] inline-flex items-center justify-center"
+                onClick={async () => {
+                  if (!window.confirm(`Delete “${note.title || "this note"}”?`)) return;
+                  const ok = await ws.deleteNote(note._id);
+                  if (ok) {
+                    if (selectedId === note._id) setSelectedId(null);
+                    onNotice?.("Note deleted");
+                  } else {
+                    onNotice?.("Could not delete that note", false);
+                  }
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             </OpenInMenu>
           </li>

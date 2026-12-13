@@ -19,6 +19,7 @@ import {
   type NivaPlanData,
   type ParsedAssistantReply,
 } from "@/lib/nivaChat";
+import { preloadSmrtiAvatars, SMRTI_AVATARS, type SmrtiPose } from "@/lib/smrtiAvatars";
 
 type NivaMessage = ParsedAssistantReply & {
   id: string;
@@ -64,6 +65,10 @@ export function NivaApp({ ws, query, expanded, onToggleSize, onOpenApp, focus }:
   useEffect(() => {
     session.messages = messages;
   }, [messages]);
+
+  useEffect(() => {
+    preloadSmrtiAvatars();
+  }, []);
 
   useEffect(() => {
     const el = threadRef.current;
@@ -358,11 +363,21 @@ export function NivaApp({ ws, query, expanded, onToggleSize, onOpenApp, focus }:
 
   const shown = messages.filter((msg) => matches(query, msg.content));
   const blocks = (plan?.time_blocks || []).filter((block) => block.type !== "break").slice(0, expanded ? 8 : 3);
+  const pose: SmrtiPose = busy ? "thinking" : shown.some((msg) => msg.role === "assistant") ? "explaining" : "greeting";
 
   return (
-    <div className="h-full flex flex-col min-h-0 bg-[#f7f7f5]">
-      <div className="px-3 pt-2 pb-1 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold text-[#8e8e93]">Beside your work</p>
+    <div className="niva-theme h-full flex flex-col min-h-0">
+      <div className="px-3 pt-2 pb-2 flex items-center gap-2">
+        <img
+          key={pose}
+          src={SMRTI_AVATARS[pose]}
+          alt=""
+          className="niva-avatar w-11 h-11 rounded-2xl object-cover shadow-sm"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-[#145c45] leading-none">Niva</p>
+          <p className="text-[11px] text-[#3d6b56] mt-1">{busy ? "Thinking" : "Beside your work"}</p>
+        </div>
         <button type="button" className={chip} onClick={onToggleSize}>
           {expanded ? "Compact" : "Larger window"}
         </button>
@@ -391,7 +406,11 @@ export function NivaApp({ ws, query, expanded, onToggleSize, onOpenApp, focus }:
           <p className="text-[13px] text-[#3a3a3c]">Ask Niva about your day, or use Create task, Find note, and Remember.</p>
         )}
         {shown.map((msg) => (
-          <article key={msg.id} className={msg.role === "user" ? "flex justify-end" : "space-y-1"}>
+          <article key={msg.id} className={msg.role === "user" ? "flex justify-end" : "flex items-end gap-2"}>
+            {msg.role === "assistant" && (
+              <img src={SMRTI_AVATARS.listening} alt="" className="w-7 h-7 rounded-xl object-cover shrink-0" />
+            )}
+            <div className={msg.role === "user" ? "" : "min-w-0 flex-1 space-y-1"}>
             <p
               className={`max-w-[92%] rounded-2xl px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap ${
                 msg.role === "user" ? "bg-[#1f6b45] text-white" : "bg-white border border-black/[0.05]"
@@ -480,6 +499,7 @@ export function NivaApp({ ws, query, expanded, onToggleSize, onOpenApp, focus }:
                 </button>
               </div>
             )}
+            </div>
           </article>
         ))}
         {busy && <p className="text-[12px] text-[#8e8e93]">Niva is thinking…</p>}

@@ -46,6 +46,7 @@ export default function PcWindow({
 }: Props) {
   const [searchOn, setSearchOn] = useState(false);
   const [moreOn, setMoreOn] = useState(false);
+  const [live, setLive] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
 
@@ -62,19 +63,23 @@ export default function PcWindow({
     return () => window.clearTimeout(timer);
   }, [moreOn]);
 
-  const startDrag = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest("[data-ctl]")) return;
-    onFocus();
-    if (maximized) return;
-    const origin = { x: e.clientX, y: e.clientY, fx: frame.x, fy: frame.y };
-    const move = (ev: PointerEvent) => {
-      onFrame({
-        ...frame,
-        x: origin.fx + (ev.clientX - origin.x),
-        y: Math.max(32, origin.fy + (ev.clientY - origin.y)),
-      });
-    };
+  const clampFrame = (next: Frame): Frame => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const minW = Math.min(420, Math.max(280, vw - 24));
+    const minH = Math.min(320, Math.max(220, vh - 80));
+    let { x, y, w, h } = next;
+    w = Math.max(minW, Math.min(w, vw - 16));
+    h = Math.max(minH, Math.min(h, vh - 48));
+    x = Math.min(Math.max(8, x), Math.max(8, vw - w - 8));
+    y = Math.min(Math.max(32, y), Math.max(32, vh - h - 12));
+    return { x, y, w, h };
+  };
+
+  const trackPointer = (move: (ev: PointerEvent) => void) => {
+    setLive(true);
     const up = () => {
+      setLive(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
@@ -82,30 +87,51 @@ export default function PcWindow({
     window.addEventListener("pointerup", up);
   };
 
-  const startResize = (e: React.PointerEvent) => {
-    e.stopPropagation();
+  const startDrag = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("[data-ctl]")) return;
     onFocus();
     if (maximized) return;
-    const origin = { x: e.clientX, y: e.clientY, w: frame.w, h: frame.h };
-    const move = (ev: PointerEvent) => {
-      onFrame({
-        ...frame,
-        w: Math.max(420, origin.w + (ev.clientX - origin.x)),
-        h: Math.max(320, origin.h + (ev.clientY - origin.y)),
-      });
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    const origin = { x: e.clientX, y: e.clientY, fx: frame.x, fy: frame.y, w: frame.w, h: frame.h };
+    trackPointer((ev) => {
+      onFrame(
+        clampFrame({
+          x: origin.fx + (ev.clientX - origin.x),
+          y: origin.fy + (ev.clientY - origin.y),
+          w: origin.w,
+          h: origin.h,
+        })
+      );
+    });
+  };
+
+  const startResize = (edge: string) => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    onFocus();
+    if (maximized) return;
+    const origin = { x: e.clientX, y: e.clientY, fx: frame.x, fy: frame.y, w: frame.w, h: frame.h };
+    trackPointer((ev) => {
+      const dx = ev.clientX - origin.x;
+      const dy = ev.clientY - origin.y;
+      let { fx: x, fy: y, w, h } = origin;
+      if (edge.includes("e")) w = origin.w + dx;
+      if (edge.includes("s")) h = origin.h + dy;
+      if (edge.includes("w")) {
+        w = origin.w - dx;
+        x = origin.fx + dx;
+      }
+      if (edge.includes("n")) {
+        h = origin.h - dy;
+        y = origin.fy + dy;
+      }
+      onFrame(clampFrame({ x, y, w, h }));
+    });
   };
 
   return (
     <section
       ref={sectionRef}
-      className="pc-window absolute flex flex-col overflow-hidden"
+      className={`pc-window absolute flex flex-col overflow-hidden ${live ? "pc-live" : "pc-smooth"}`}
       style={{
         left: frame.x,
         top: frame.y,
@@ -128,7 +154,7 @@ export default function PcWindow({
         className="h-11 shrink-0 flex items-center px-3 bg-white/95 border-b border-black/[0.06] cursor-grab active:cursor-grabbing"
         onPointerDown={startDrag}
       >
-        <div className="flex items-center gap-0.5 w-[122px]" data-ctl>
+        <div className="pc-lights flex items-center gap-0.5 w-[122px]" data-ctl>
           <button type="button" aria-label={`Close ${APP_LABEL[app]}`} className="w-6 h-6 inline-flex items-center justify-center" onClick={onClose}>
             <span className="pc-light pc-light-r" />
           </button>
@@ -245,18 +271,34 @@ export default function PcWindow({
         </div>
       </header>
       <div className="flex-1 min-h-0 select-text bg-[#f7f7f5]">{children}</div>
-      <button
-        type="button"
-        aria-label={`Resize ${APP_LABEL[app]}. Enter opens move and resize.`}
-        data-ctl
-        onPointerDown={startResize}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          onArrange?.();
-        }}
-        className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
-      />
+      {(
+        [
+          ["n", "top-0 left-3 right-3 h-2 cursor-ns-resize"],
+          ["s", "bottom-0 left-3 right-3 h-2 cursor-ns-resize"],
+          ["e", "top-3 bottom-3 right-0 w-2 cursor-ew-resize"],
+          ["w", "top-3 bottom-3 left-0 w-2 cursor-ew-resize"],
+          ["ne", "top-0 right-0 w-3 h-3 cursor-nesw-resize"],
+          ["nw", "top-0 left-0 w-3 h-3 cursor-nwse-resize"],
+          ["se", "bottom-0 right-0 w-4 h-4 cursor-nwse-resize"],
+          ["sw", "bottom-0 left-0 w-3 h-3 cursor-nesw-resize"],
+        ] as Array<[string, string]>
+      ).map(([edge, place]) => (
+        <button
+          key={edge}
+          type="button"
+          aria-label={edge === "se" ? `Resize ${APP_LABEL[app]}. Enter opens move and resize.` : undefined}
+          tabIndex={edge === "se" ? 0 : -1}
+          data-ctl
+          onPointerDown={startResize(edge)}
+          onKeyDown={(event) => {
+            if (edge !== "se") return;
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            onArrange?.();
+          }}
+          className={`absolute ${place} bg-transparent ${edge === "se" ? "pc-grip" : ""}`}
+        />
+      ))}
     </section>
   );
 }

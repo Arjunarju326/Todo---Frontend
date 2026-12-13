@@ -157,6 +157,32 @@ export function useWorkspace() {
     [reload]
   );
 
+  const deleteTask = useCallback(
+    async (id: string) => {
+      const res = await fetch(`/api/tasks?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const data = await readJson(res);
+      if (data?.success) await reload();
+      return Boolean(data?.success);
+    },
+    [reload]
+  );
+
+  const deleteNote = useCallback(
+    async (id: string) => {
+      const res = await fetch(`/api/notes?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const data = await readJson(res);
+      if (data?.success) await reload();
+      return Boolean(data?.success);
+    },
+    [reload]
+  );
+
   const updateTask = useCallback(
     async (id: string, body: Record<string, unknown>) => {
       const res = await fetch("/api/tasks", {
@@ -315,6 +341,8 @@ export function useWorkspace() {
     toggleTask,
     createTask,
     updateTask,
+    deleteTask,
+    deleteNote,
     createProject,
     updateProject,
     createEvent,
