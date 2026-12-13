@@ -20,11 +20,14 @@ import MobileAtmosphereBackground from "@/components/MobileAtmosphereBackground"
 import NivaDailyLifeDashboard from "@/components/dashboard/NivaDailyLifeDashboard";
 import { useAuth } from "@/lib/auth";
 import { useMobileAtmosphere } from "@/lib/mobileAtmosphere";
+import { usePcDesktop } from "@/lib/pcDesktop";
+import PcDesktop from "@/components/pc/PcDesktop";
 
 export default function Home() {
   const router = useRouter();
   const { user, loading: authLoading, logout } = useAuth();
   const { enabled: atmosphereOn } = useMobileAtmosphere();
+  const { enabled: pcOn, ready: pcReady } = usePcDesktop();
   const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [activeSection, setActiveSection] = useState<NavSection>(null);
 
@@ -109,12 +112,16 @@ export default function Home() {
   const displayName =
     dashboardData?.settings?.userName || user?.displayName || user?.username || "Arjun";
 
-  if (authLoading || !user) {
+  if (authLoading || !user || !pcReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
         <Loader2 className="w-6 h-6 text-[var(--sidebar)] animate-spin" />
       </div>
     );
+  }
+
+  if (pcOn) {
+    return <PcDesktop onLogout={handleLogout} />;
   }
 
   return (

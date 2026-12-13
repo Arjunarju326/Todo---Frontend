@@ -30,6 +30,7 @@ import {
   preloadSmrtiAvatars,
 } from "@/lib/smrtiAvatars";
 import { useAuth } from "@/lib/auth";
+import { parseAssistantReply } from "@/lib/nivaChat";
 
 type Briefing = {
   greeting?: string;
@@ -456,74 +457,16 @@ export default function SmrtiView({
         setPose("explaining");
         return;
       }
-      const createdTitles = Array.isArray(data.tasks)
-        ? data.tasks
-            .map((t: { title?: string }) => t.title)
-            .filter((t): t is string => Boolean(t))
-        : [];
-      const memoryTitles = Array.isArray(data.memoriesSaved)
-        ? data.memoriesSaved
-            .map((m: { title?: string }) => m.title)
-            .filter((t): t is string => Boolean(t))
-        : [];
-      const responseType = String(data.response_type || data.responseType || "text");
-      const sources = (Array.isArray(data.sources) ? data.sources : []) as NivaSource[];
-      const actions = (Array.isArray(data.actions) ? data.actions : []) as NivaAction[];
-      const planData =
-        responseType === "daily_plan" && data.data && typeof data.data === "object"
-          ? (data.data as ChatMessage["planData"])
-          : null;
-      const learningData =
-        (responseType === "learning_plan" || responseType === "learning_progress") &&
-        data.data &&
-        typeof data.data === "object"
-          ? (data.data as ChatMessage["learningData"])
-          : null;
-      const doubtData =
-        responseType === "doubt_answer" && data.data && typeof data.data === "object"
-          ? (data.data as ChatMessage["doubtData"])
-          : null;
-      const weeklyData =
-        responseType === "weekly_review" && data.data && typeof data.data === "object"
-          ? (data.data as ChatMessage["weeklyData"])
-          : null;
-      const suggestedTask =
-        data.tasksCreated
-          ? null
-          : data.suggestedTask && typeof data.suggestedTask === "object"
-            ? (data.suggestedTask as ChatDraftTask)
-            : null;
+      const parsed = parseAssistantReply(data, text);
       setChatMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          content:
-            (typeof data.reply === "string" && data.reply) ||
-            (typeof data.response === "string" && data.response) ||
-            "Okay.",
-          suggestedTask,
-          tasksCreated: createdTitles,
-          memoriesSaved: memoryTitles,
-          offerQuickActions: Boolean(data.offerQuickActions) && !data.tasksCreated,
-          userMessage: text,
-          intent: typeof data.intent === "string" ? data.intent : "",
-          feedback: null,
-          responseType,
-          sources,
-          actions,
-          planData,
-          learningData,
-          doubtData,
-          weeklyData,
+          ...parsed,
         },
       ]);
-      setPose(
-        data.tasksCreated || memoryTitles.length
-          ? "completed"
-          : "explaining"
-      );
-      // Don't hold the chat lock while refreshing briefing
+      setPose(parsed.mutated ? "completed" : "explaining");
       if (data.tasksCreated) void load(true);
     } catch (err) {
       if (isAbortError(err)) {

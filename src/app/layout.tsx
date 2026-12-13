@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Fraunces, Caveat } from "next/font/google";
 import { AuthProvider } from "@/lib/auth";
 import { MobileAtmosphereProvider } from "@/lib/mobileAtmosphere";
+import { PcDesktopProvider } from "@/lib/pcDesktop";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -47,7 +48,9 @@ export default function RootLayout({
     >
       <body className="min-h-screen text-[var(--foreground)] bg-[var(--background)] antialiased selection:bg-[var(--sidebar)] selection:text-white">
         <AuthProvider>
-          <MobileAtmosphereProvider>{children}</MobileAtmosphereProvider>
+          <MobileAtmosphereProvider>
+            <PcDesktopProvider>{children}</PcDesktopProvider>
+          </MobileAtmosphereProvider>
         </AuthProvider>
       </body>
     </html>

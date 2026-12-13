@@ -10,11 +10,13 @@ import {
   LogOut,
   ImageIcon,
   Beaker,
+  Monitor,
 } from "lucide-react";
 import Link from "next/link";
 import MobileHeroBanner from "./dashboard/MobileHeroBanner";
 import { useMobileAtmosphere } from "@/lib/mobileAtmosphere";
 import { useAuth } from "@/lib/auth";
+import { usePcDesktop } from "@/lib/pcDesktop";
 
 type AdminUserRow = {
   id: number;
@@ -54,6 +56,7 @@ export default function SettingsView({
   onNavigate?: (tab: "growth" | "habits" | "inbox" | "reports" | "smrti") => void;
 }) {
   const { user } = useAuth();
+  const { enabled: pcOn, setEnabled: setPcOn } = usePcDesktop();
   const isSuperAdmin = Boolean(user?.isSuperAdmin);
   const [settings, setSettings] = useState({
     userName: "Arjun",
@@ -170,6 +173,41 @@ export default function SettingsView({
           </p>
         </div>
         {logoutBtn}
+      </div>
+
+      <div className="df-card df-card-lift p-5 rounded-3xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-mint)] text-[var(--sidebar)] flex items-center justify-center shrink-0">
+              <Monitor className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-[var(--sidebar-end)]">
+                Switch to PC UI
+              </h3>
+              <p className="text-[11px] text-[var(--foreground-muted)] mt-0.5 leading-relaxed">
+                Open Dayflow as a desktop: alpine lake wallpaper, menu bar,
+                app icons, a dock, and each feature in its own window.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={pcOn}
+            aria-label="Switch to PC UI"
+            onClick={() => setPcOn(!pcOn)}
+            className={`relative shrink-0 w-12 h-7 rounded-full transition-colors duration-200 df-focus-ring cursor-pointer ${
+              pcOn ? "bg-[var(--sidebar)]" : "bg-[#d5dbd5]"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                pcOn ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {message && (
