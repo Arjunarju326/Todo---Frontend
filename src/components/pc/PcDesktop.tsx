@@ -1085,17 +1085,19 @@ function ArrangeDialog({
               <input type="number" aria-label="Window height" value={Math.round(frame.h)} onChange={(event) => onChange({ h: Math.max(320, Number(event.target.value)) })} className="mt-1 w-full h-8 px-2 rounded-lg bg-[#f6f6f4] text-[13px] text-[#1c1c1e]" />
             </label>
             <div className="col-span-2 flex flex-wrap gap-1.5">
-              {[
-                ["Left", () => nudge(-24, 0)],
-                ["Right", () => nudge(24, 0)],
-                ["Up", () => nudge(0, -24)],
-                ["Down", () => nudge(0, 24)],
-                ["Narrower", () => nudge(0, 0, -24, 0)],
-                ["Wider", () => nudge(0, 0, 24, 0)],
-                ["Shorter", () => nudge(0, 0, 0, -24)],
-                ["Taller", () => nudge(0, 0, 0, 24)],
-              ].map(([label, run]) => (
-                <button key={String(label)} type="button" className="h-8 px-2.5 rounded-lg bg-[#f3f3f1] text-[12px] font-semibold" onClick={run as () => void}>
+              {(
+                [
+                  ["Left", () => nudge(-24, 0)],
+                  ["Right", () => nudge(24, 0)],
+                  ["Up", () => nudge(0, -24)],
+                  ["Down", () => nudge(0, 24)],
+                  ["Narrower", () => nudge(0, 0, -24, 0)],
+                  ["Wider", () => nudge(0, 0, 24, 0)],
+                  ["Shorter", () => nudge(0, 0, 0, -24)],
+                  ["Taller", () => nudge(0, 0, 0, 24)],
+                ] as Array<[string, () => void]>
+              ).map(([label, run]) => (
+                <button key={label} type="button" className="h-8 px-2.5 rounded-lg bg-[#f3f3f1] text-[12px] font-semibold" onClick={run}>
                   {label}
                 </button>
               ))}

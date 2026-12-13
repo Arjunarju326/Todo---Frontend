@@ -216,20 +216,22 @@ export default function PcWindow({
                       }
                     }}
                   >
-                    {[
-                      ["Minimize", onMinimize],
-                      ["Zoom", onZoom],
-                      ["Move and resize", onArrange],
-                      ["Close", onClose],
-                    ].map(([label, run]) => (
+                    {(
+                      [
+                        ["Minimize", onMinimize],
+                        ["Zoom", onZoom],
+                        ["Move and resize", () => onArrange?.()],
+                        ["Close", onClose],
+                      ] as Array<[string, () => void]>
+                    ).map(([label, run]) => (
                       <button
-                        key={String(label)}
+                        key={label}
                         type="button"
                         role="menuitem"
                         className={`w-full text-left px-3 py-1.5 hover:bg-[#f4f4f2] ${label === "Close" ? "text-[#b4233a]" : ""}`}
                         onClick={() => {
                           setMoreOn(false);
-                          if (typeof run === "function") run();
+                          run();
                         }}
                       >
                         {label}
