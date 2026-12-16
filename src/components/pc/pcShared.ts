@@ -319,6 +319,6 @@ export function monthMatrix(year: number, month: number) {
     ...Array.from({ length: first }, () => null),
     ...Array.from({ length: count }, (_, i) => i + 1),
   ];
-  while (cells.length % 7 !== 0) cells.push(null);
+  while (cells.length < 42) cells.push(null);
   return cells;
 }

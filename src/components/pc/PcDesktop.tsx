@@ -41,6 +41,8 @@ type Win = Frame & {
   before?: Frame;
 };
 
+type ExitMotion = Partial<Record<AppId, "min" | "close">>;
+
 function preset(id: AppId): Frame {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -137,6 +139,13 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   const [windows, setWindows] = useState<Win[]>([]);
   const zRef = useRef(12);
   const [menu, setMenu] = useState<string | null>(null);
+  const [menuPanel, setMenuPanel] = useState<string | null>(null);
+  const [menuOpenClass, setMenuOpenClass] = useState(false);
+  const [calPopover, setCalPopover] = useState(false);
+  const [calShown, setCalShown] = useState(false);
+  const [calOpenClass, setCalOpenClass] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => new Date());
+  const [calSlide, setCalSlide] = useState<"prev" | "next" | "">("");
   const [widgetsOn, setWidgetsOn] = useState(true);
   const [now, setNow] = useState(() => new Date());
   const [battery, setBattery] = useState<number | null>(null);
@@ -147,12 +156,24 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [arrangeOpen, setArrangeOpen] = useState(false);
   const [chromeFocus, setChromeFocus] = useState<{ id: AppId; token: number } | null>(null);
+  const [dockScales, setDockScales] = useState<number[]>(() => DOCK_APPS.map(() => 1));
+  const [dockSettling, setDockSettling] = useState(false);
+  const [dockTip, setDockTip] = useState<number | null>(null);
+  const [bounceId, setBounceId] = useState<AppId | null>(null);
+  const [exitMotion, setExitMotion] = useState<ExitMotion>({});
   const minimizedStack = useRef<AppId[]>([]);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLElement>(null);
+  const dockRaf = useRef(0);
   const [focus, setFocus] = useState<DeskFocus | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [noticeLeaving, setNoticeLeaving] = useState(false);
+  const noticeHover = useRef(false);
   const notify = useCallback((text: string, ok = true) => {
+    setNoticeLeaving(false);
     setNotice({ text, ok });
+    requestAnimationFrame(() => setNoticeOpen(true));
   }, []);
 
   useEffect(() => {
@@ -161,10 +182,46 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 3800);
+    if (!notice || noticeLeaving) return;
+    let timer = 0;
+    const dismiss = () => {
+      if (noticeHover.current) {
+        timer = window.setTimeout(dismiss, 400);
+        return;
+      }
+      setNoticeOpen(false);
+      setNoticeLeaving(true);
+      timer = window.setTimeout(() => {
+        setNotice(null);
+        setNoticeLeaving(false);
+      }, 350);
+    };
+    timer = window.setTimeout(dismiss, 5000);
     return () => window.clearTimeout(timer);
-  }, [notice]);
+  }, [notice, noticeLeaving]);
+
+  useEffect(() => {
+    if (menu) {
+      setMenuPanel(menu);
+      const id = requestAnimationFrame(() => setMenuOpenClass(true));
+      return () => cancelAnimationFrame(id);
+    }
+    setMenuOpenClass(false);
+    const timer = window.setTimeout(() => setMenuPanel(null), 160);
+    return () => window.clearTimeout(timer);
+  }, [menu]);
+
+  useEffect(() => {
+    if (calPopover) {
+      setCalShown(true);
+      setCalMonth(new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1));
+      const id = requestAnimationFrame(() => setCalOpenClass(true));
+      return () => cancelAnimationFrame(id);
+    }
+    setCalOpenClass(false);
+    const timer = window.setTimeout(() => setCalShown(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [calPopover, calendarDate]);
 
   useEffect(() => {
     const nav = navigator as Navigator & {
@@ -186,6 +243,9 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
 
   const openApp = (id: AppId) => {
     setMenu(null);
+    setCalPopover(false);
+    setBounceId(id);
+    window.setTimeout(() => setBounceId((cur) => (cur === id ? null : cur)), 900);
     if (id === "calendar") {
       const stack = calendarStack();
       zRef.current += 1;
@@ -291,17 +351,32 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
     patch(id, { z: zRef.current, minimized: false });
   };
 
+  const finishMinimize = (id: AppId) => {
+    setExitMotion((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    minimizedStack.current = [...minimizedStack.current.filter((app) => app !== id), id];
+    patch(id, { minimized: true });
+    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
+    if (next) setChromeFocus({ id: next.id, token: Date.now() });
+    notify(`Minimized ${APP_LABEL[id]}`);
+  };
+
   const minimizeFront = () => {
     if (!focused) {
       notify("No window to minimize", false);
       return;
     }
     const id = focused.id;
-    minimizedStack.current = [...minimizedStack.current.filter((app) => app !== id), id];
-    patch(id, { minimized: true });
-    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
-    if (next) setChromeFocus({ id: next.id, token: Date.now() });
-    notify(`Minimized ${APP_LABEL[id]}`);
+    if (exitMotion[id]) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finishMinimize(id);
+      return;
+    }
+    setExitMotion((prev) => ({ ...prev, [id]: "min" }));
+    window.setTimeout(() => finishMinimize(id), 550);
   };
 
   const restoreLast = () => {
@@ -315,16 +390,31 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
     notify(`Restored ${APP_LABEL[id]}`);
   };
 
+  const finishClose = (id: AppId) => {
+    setExitMotion((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
+    setWindows((prev) => prev.filter((win) => win.id !== id));
+    if (next) setChromeFocus({ id: next.id, token: Date.now() });
+    notify(`Closed ${APP_LABEL[id]}`);
+  };
+
   const closeFront = () => {
     if (!focused) {
       notify("No window to close", false);
       return;
     }
     const id = focused.id;
-    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
-    setWindows((prev) => prev.filter((win) => win.id !== id));
-    if (next) setChromeFocus({ id: next.id, token: Date.now() });
-    notify(`Closed ${APP_LABEL[id]}`);
+    if (exitMotion[id]) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finishClose(id);
+      return;
+    }
+    setExitMotion((prev) => ({ ...prev, [id]: "close" }));
+    window.setTimeout(() => finishClose(id), 200);
   };
 
   const zoomFront = () => {
@@ -528,11 +618,56 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
     ],
   };
 
+  const shiftCalMonth = (delta: number) => {
+    setCalSlide(delta < 0 ? "prev" : "next");
+    setCalMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+    window.setTimeout(() => setCalSlide(""), 260);
+  };
+
+  const popoverCells = monthMatrix(calMonth.getFullYear(), calMonth.getMonth());
+  const popoverEvents = useMemo(() => {
+    const day = isoDay(calendarDate);
+    const events = ws.events
+      .filter((event) => isoDay(new Date(event.startsAt)) === day)
+      .map((event) => event.title);
+    const bills = ws.bills
+      .filter((bill) => bill.expiresOn && isoDay(new Date(bill.expiresOn)) === day)
+      .map((bill) => bill.title);
+    return [...events, ...bills];
+  }, [ws.events, ws.bills, calendarDate]);
+
+  const dockMagnify = (clientX: number | null) => {
+    if (clientX === null) {
+      setDockSettling(true);
+      setDockScales(DOCK_APPS.map(() => 1));
+      setDockTip(null);
+      return;
+    }
+    setDockSettling(false);
+    const root = dockRef.current;
+    if (!root) return;
+    const buttons = root.querySelectorAll<HTMLElement>("[data-dock-id]");
+    const next: number[] = [];
+    let tip: number | null = null;
+    buttons.forEach((btn, index) => {
+      const rect = btn.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const d = clientX - center;
+      const scale = 1 + (1.75 - 1) * Math.exp(-(d * d) / (2 * 58 * 58));
+      next.push(scale);
+      if (Math.abs(d) < rect.width * 0.55) tip = index;
+    });
+    setDockScales(next.length ? next : DOCK_APPS.map(() => 1));
+    setDockTip(tip);
+  };
+
   return (
     <div
       className={`pc-root fixed inset-0 z-[80] overflow-hidden text-[#1c1c1e] ${look.appearance === "dark" ? "pc-dark" : ""}`}
       onPointerDown={(e) => {
-        if (!(e.target as HTMLElement).closest("[data-menu]")) setMenu(null);
+        const target = e.target as HTMLElement;
+        if (!target.closest("[data-menu]")) setMenu(null);
+        if (!target.closest("[data-cal-popover]")) setCalPopover(false);
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -542,17 +677,21 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
         className="absolute inset-0 w-full h-full object-cover"
       />
       {notice && (
-        <p
+        <div
           role="status"
-          className={`pointer-events-none absolute top-10 left-1/2 z-[70] -translate-x-1/2 rounded-full px-3 py-1.5 text-[12px] font-semibold shadow-md ${
-            notice.ok ? "bg-[#e7f4ec] text-[#1f6b45]" : "bg-[#fdecee] text-[#b4233a]"
-          }`}
+          className={`pc-notice ${notice.ok ? "ok" : "err"} ${noticeOpen && !noticeLeaving ? "open" : ""} ${noticeLeaving ? "leaving" : ""}`}
+          onPointerEnter={() => {
+            noticeHover.current = true;
+          }}
+          onPointerLeave={() => {
+            noticeHover.current = false;
+          }}
         >
           {notice.text}
-        </p>
+        </div>
       )}
 
-      <header className="pc-menu pc-ink absolute inset-x-0 top-0 h-[30px] z-50 flex items-center px-3 gap-1 text-[13px]">
+      <header className="pc-menu pc-ink absolute inset-x-0 top-0 h-[28px] z-50 flex items-center px-3 gap-1 text-[13px]">
         <span className="font-bold tracking-tight px-1.5">Dayflow</span>
         {focused && (
           <span className="font-semibold px-1.5">{APP_LABEL[focused.id]}</span>
@@ -565,8 +704,14 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               data-menu-button={item}
               aria-haspopup="menu"
               aria-expanded={menu === item}
-              className={`px-2 h-[22px] rounded-md ${menu === item ? "bg-black/10" : "hover:bg-black/[0.06]"}`}
-              onClick={() => setMenu((cur) => (cur === item ? null : item))}
+              className={`px-2 h-[22px] rounded-[5px] ${menu === item ? "bg-[rgba(120,120,128,0.25)]" : "hover:bg-black/[0.06]"}`}
+              onClick={() => {
+                setCalPopover(false);
+                setMenu((cur) => (cur === item ? null : item));
+              }}
+              onMouseEnter={() => {
+                if (menu && menu !== item && menu !== "user") setMenu(item);
+              }}
               onKeyDown={(event) => {
                 const names = ["File", "View", "Go", "Window", "Help"];
                 const index = names.indexOf(item);
@@ -583,11 +728,11 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
             >
               {item}
             </button>
-            {menu === item && (
+            {menuPanel === item && (
               <div
                 role="menu"
                 aria-label={item}
-                className="absolute left-0 top-[24px] min-w-[250px] rounded-lg bg-white/95 text-[#1c1c1e] backdrop-blur-xl shadow-xl border border-black/5 py-1 z-50"
+                className={`pc-menu-panel absolute left-0 top-[24px] min-w-[250px] ${menuOpenClass ? "open" : ""}`}
                 onKeyDown={(event) => {
                   const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([aria-disabled="true"])');
                   const list = Array.from(items);
@@ -623,17 +768,18 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
                     role="menuitem"
                     aria-disabled={entry.disabled || undefined}
                     disabled={entry.disabled}
-                    onClick={() => {
+                    onClick={(event) => {
                       if (entry.disabled) return;
-                      entry.run();
-                      setMenu(null);
+                      event.currentTarget.classList.add("blink");
+                      window.setTimeout(() => {
+                        entry.run();
+                        setMenu(null);
+                      }, 140);
                     }}
-                    className={`pc-command w-full text-left px-3 py-1.5 text-[13px] flex items-center justify-between gap-4 ${
-                      entry.disabled ? "" : "hover:bg-[#1f6b45] hover:text-white"
-                    }`}
+                    className="pc-mi pc-command"
                   >
                     <span>{entry.label}</span>
-                    {entry.hint && <span className="text-[10px] opacity-70">{entry.hint}</span>}
+                    {entry.hint && <span className="text-[11px] tracking-wide opacity-60">{entry.hint}</span>}
                   </button>
                 ))}
               </div>
@@ -647,6 +793,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
           aria-keyshortcuts="Control+Alt+K"
           onClick={() => {
             setMenu(null);
+            setCalPopover(false);
             setSearchOpen(true);
           }}
           className="h-[22px] px-2 mr-2 rounded-md bg-black/[0.06] hover:bg-black/10 text-[12px] font-medium inline-flex items-center gap-2"
@@ -660,8 +807,111 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
             <BatteryIcon />
             {battery !== null && <span>{battery}%</span>}
           </span>
-          <span>
-            {clockLabel}&nbsp;&nbsp;{timeLabel}
+          <span className="relative" data-cal-popover data-menu>
+            <button
+              type="button"
+              aria-label="Open calendar"
+              aria-haspopup="dialog"
+              aria-expanded={calPopover}
+              className={`h-[22px] px-1.5 rounded-[5px] ${calPopover ? "bg-[rgba(120,120,128,0.25)]" : "hover:bg-black/[0.06]"}`}
+              onClick={() => {
+                setMenu(null);
+                setCalPopover((v) => !v);
+              }}
+            >
+              {clockLabel}&nbsp;&nbsp;{timeLabel}
+            </button>
+            {calShown && (
+              <div
+                role="dialog"
+                aria-label="Calendar"
+                className={`pc-glass pc-popover absolute right-0 top-8 w-[290px] p-3.5 rounded-[14px] z-[60] text-left ${calOpenClass ? "open" : ""}`}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    setCalPopover(false);
+                  } else if (event.key === "t" || event.key === "T") {
+                    event.preventDefault();
+                    const today = new Date();
+                    setCalendarDate(today);
+                    setCalMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                  } else if (event.key === "PageUp") {
+                    event.preventDefault();
+                    shiftCalMonth(-1);
+                  } else if (event.key === "PageDown") {
+                    event.preventDefault();
+                    shiftCalMonth(1);
+                  }
+                }}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-[13px] font-semibold">
+                    {calMonth.toLocaleDateString("en-US", { month: "long" })}{" "}
+                    <span className="font-normal text-[rgba(60,60,67,0.6)]">{calMonth.getFullYear()}</span>
+                  </p>
+                  <div className="flex items-center gap-0.5">
+                    <button type="button" aria-label="Previous month" className="w-[22px] h-[22px] rounded-md hover:bg-black/[0.06] text-[13px]" onClick={() => shiftCalMonth(-1)}>‹</button>
+                    <button type="button" className="h-[22px] px-1.5 rounded-md hover:bg-black/[0.06] text-[11px] font-medium" onClick={() => { const t = new Date(); setCalendarDate(t); setCalMonth(new Date(t.getFullYear(), t.getMonth(), 1)); }}>Today</button>
+                    <button type="button" aria-label="Next month" className="w-[22px] h-[22px] rounded-md hover:bg-black/[0.06] text-[13px]" onClick={() => shiftCalMonth(1)}>›</button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-7 text-center text-[11px] text-[rgba(60,60,67,0.6)] mb-1">
+                  {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+                    <span key={`${d}-${i}`}>{d}</span>
+                  ))}
+                </div>
+                <div className={`grid grid-cols-7 grid-rows-6 text-center pc-cal-grid ${calSlide === "prev" ? "slide-prev" : calSlide === "next" ? "slide-next" : ""}`}>
+                  {popoverCells.map((day, i) => {
+                    const inMonth = day !== null;
+                    const date = inMonth ? new Date(calMonth.getFullYear(), calMonth.getMonth(), day) : null;
+                    const isToday = Boolean(date && sameDay(date, now));
+                    const selected = Boolean(date && sameDay(date, calendarDate));
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        disabled={!inMonth}
+                        onClick={() => {
+                          if (!date) return;
+                          setCalendarDate(date);
+                          if (date.getMonth() !== calMonth.getMonth()) {
+                            setCalMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+                          }
+                          openApp("calendar");
+                          setCalPopover(false);
+                        }}
+                        className={`pc-day-cell relative h-8 inline-flex items-center justify-center text-[12px] font-medium ${
+                          !inMonth ? "opacity-0 pointer-events-none" : selected ? "text-white" : isToday ? "text-white" : "text-[#1d1d1f]"
+                        }`}
+                      >
+                        {inMonth && !selected && !isToday && <span className="pc-day-hover" />}
+                        <span
+                          className={`relative z-[1] w-7 h-7 rounded-full inline-flex items-center justify-center ${
+                            isToday ? "bg-[var(--pc-today)] font-bold" : selected ? "bg-[var(--pc-accent)] font-semibold" : ""
+                          }`}
+                        >
+                          {day || ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 pt-2 border-t border-black/10">
+                  <p className="text-[12px] font-semibold mb-1">
+                    {calendarDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                  </p>
+                  {popoverEvents.length ? (
+                    <ul className="space-y-0.5">
+                      {popoverEvents.slice(0, 4).map((title) => (
+                        <li key={title} className="text-[12px] truncate text-[rgba(60,60,67,0.85)]">{title}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[12px] text-[rgba(60,60,67,0.6)]">No events</p>
+                  )}
+                </div>
+              </div>
+            )}
           </span>
           <span className="relative" data-menu>
             <button
@@ -671,6 +921,9 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               aria-haspopup="menu"
               aria-expanded={menu === "user"}
               onClick={() => setMenu((cur) => (cur === "user" ? null : "user"))}
+              onMouseEnter={() => {
+                if (menu && menu !== "user") setMenu("user");
+              }}
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -684,11 +937,11 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/images/avatar.jpg" alt="" className="w-full h-full object-cover" />
             </button>
-            {menu === "user" && (
+            {menuPanel === "user" && (
               <div
                 role="menu"
                 aria-label="Account"
-                className="absolute right-0 top-7 w-40 rounded-lg bg-white/95 text-[#1c1c1e] shadow-xl border border-black/5 py-1 text-left z-50"
+                className={`pc-menu-panel absolute right-0 top-7 w-40 text-left ${menuOpenClass ? "open" : ""}`}
                 onKeyDown={(event) => {
                   const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
                   const list = Array.from(items);
@@ -704,11 +957,34 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
                   }
                 }}
               >
-                <span className="block px-3 py-1.5 text-[12px] font-semibold">{look.showName ? name : "Account"}</span>
-                <button type="button" role="menuitem" className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#f4f4f2]" onClick={() => { setMenu(null); openApp("settings"); }}>
+                <span className="block px-2.5 py-1 text-[12px] font-semibold">{look.showName ? name : "Account"}</span>
+                <div className="pc-msep" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="pc-mi"
+                  onClick={(event) => {
+                    event.currentTarget.classList.add("blink");
+                    window.setTimeout(() => {
+                      setMenu(null);
+                      openApp("settings");
+                    }, 140);
+                  }}
+                >
                   Settings
                 </button>
-                <button type="button" role="menuitem" className="w-full text-left px-3 py-1.5 text-[13px] text-[#b4233a] hover:bg-[#fdecec]" onClick={() => { setMenu(null); onLogout(); }}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="pc-mi text-[#b4233a]"
+                  onClick={(event) => {
+                    event.currentTarget.classList.add("blink");
+                    window.setTimeout(() => {
+                      setMenu(null);
+                      onLogout();
+                    }, 140);
+                  }}
+                >
                   Log Out
                 </button>
               </div>
@@ -778,10 +1054,11 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
                   <span key={d}>{d}</span>
                 ))}
               </div>
-              <div className="grid grid-cols-7 text-center text-[11px] font-medium">
+              <div className="grid grid-cols-7 grid-rows-6 text-center text-[11px] font-medium">
                 {cells.map((day, i) => {
                   const date = day ? new Date(widgetMonth.getFullYear(), widgetMonth.getMonth(), day) : null;
                   const isToday = Boolean(date && sameDay(date, now));
+                  const selected = Boolean(date && sameDay(date, calendarDate));
                   return (
                     <button
                       key={i}
@@ -792,9 +1069,18 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
                         setCalendarDate(date);
                         openApp("calendar");
                       }}
-                      className={`h-6 rounded-full ${isToday ? "bg-[#1f6b45] text-white font-bold" : "text-[#1c1c1e]"}`}
+                      className={`pc-day-cell relative h-6 inline-flex items-center justify-center ${
+                        !day ? "opacity-0" : selected ? "text-white" : isToday ? "text-white" : "text-[#1c1c1e]"
+                      }`}
                     >
-                      {day || ""}
+                      {day && !selected && !isToday && <span className="pc-day-hover" />}
+                      <span
+                        className={`relative z-[1] w-5 h-5 rounded-full inline-flex items-center justify-center ${
+                          isToday ? "bg-[var(--pc-today)] font-bold" : selected ? "bg-[var(--pc-accent)] font-semibold" : ""
+                        }`}
+                      >
+                        {day || ""}
+                      </span>
                     </button>
                   );
                 })}
@@ -885,17 +1171,24 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
             bellCount={look.notifications ? overdue : 0}
             onQuery={(query) => patch(win.id, { query })}
             onFocus={() => focusWindow(win.id)}
+            exitMotion={exitMotion[win.id] || null}
             onClose={() => {
-              if (focused?.id === win.id) closeFront();
-              else setWindows((prev) => prev.filter((w) => w.id !== win.id));
+              if (exitMotion[win.id]) return;
+              if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                finishClose(win.id);
+                return;
+              }
+              setExitMotion((prev) => ({ ...prev, [win.id]: "close" }));
+              window.setTimeout(() => finishClose(win.id), 200);
             }}
             onMinimize={() => {
-              if (focused?.id === win.id) minimizeFront();
-              else {
-                minimizedStack.current = [...minimizedStack.current.filter((id) => id !== win.id), win.id];
-                patch(win.id, { minimized: true });
-                notify(`Minimized ${APP_LABEL[win.id]}`);
+              if (exitMotion[win.id]) return;
+              if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                finishMinimize(win.id);
+                return;
               }
+              setExitMotion((prev) => ({ ...prev, [win.id]: "min" }));
+              window.setTimeout(() => finishMinimize(win.id), 550);
             }}
             onZoom={() => {
               if (focused?.id !== win.id) focusWindow(win.id);
@@ -966,18 +1259,34 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
         />
       )}
 
-      <nav className="pc-dock absolute left-1/2 -translate-x-1/2 bottom-3.5 z-40 flex items-center gap-2 px-2.5 py-2 rounded-[22px]" aria-label="Dock">
-        {DOCK_APPS.map((id) => {
+      <nav
+        ref={dockRef}
+        className="pc-dock absolute left-1/2 -translate-x-1/2 bottom-3.5 z-40 flex gap-1.5 px-2 py-1.5 rounded-[22px]"
+        aria-label="Dock"
+        onPointerMove={(event) => {
+          if (dockRaf.current) cancelAnimationFrame(dockRaf.current);
+          const x = event.clientX;
+          dockRaf.current = requestAnimationFrame(() => dockMagnify(x));
+        }}
+        onPointerLeave={() => {
+          if (dockRaf.current) cancelAnimationFrame(dockRaf.current);
+          dockMagnify(null);
+        }}
+      >
+        {DOCK_APPS.map((id, index) => {
           const running = windows.some((w) => w.id === id);
           const launchIndex = LAUNCH_APPS.indexOf(id);
+          const base = Math.round((id === "niva" ? 50 : 46) * (look.dockSize === "compact" ? 0.78 : look.dockSize === "large" ? 1.22 : 1));
+          const scale = dockScales[index] || 1;
+          const size = Math.round(base * scale);
           return (
             <button
               key={id}
               type="button"
+              data-dock-id={id}
               aria-label={launchIndex >= 0 ? appLaunchLabel(id, launchIndex) : `Open ${APP_LABEL[id]}`}
               aria-current={focused?.id === id ? "true" : undefined}
               aria-keyshortcuts={launchIndex >= 0 ? `Control+Alt+${launchIndex + 1}` : undefined}
-              title={APP_LABEL[id]}
               onClick={() => {
                 const win = windows.find((item) => item.id === id);
                 if (win && !win.minimized && focused?.id === id) {
@@ -997,15 +1306,13 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
                 const next = list[(at + (event.key === "ArrowRight" ? 1 : -1) + list.length) % list.length];
                 next?.focus();
               }}
-              className="relative flex items-center justify-center"
+              className={`pc-dock-item ${dockSettling ? "settling" : ""} ${bounceId === id ? "pc-dock-bounce" : ""}`}
+              style={{ width: size, height: size }}
             >
-              <AppTile
-                id={id}
-                size={Math.round((id === "niva" ? 50 : 46) * (look.dockSize === "compact" ? 0.78 : look.dockSize === "large" ? 1.22 : 1))}
-                dock
-              />
+              <span className={`pc-dock-tip ${dockTip === index ? "show" : ""}`}>{APP_LABEL[id]}</span>
+              <AppTile id={id} size={size} dock />
               {running && (
-                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-white/90" />
+                <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1d1d1f]/80" />
               )}
             </button>
           );

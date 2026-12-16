@@ -23,6 +23,7 @@ type Props = {
   onArrange?: () => void;
   chromeToken?: number;
   bellCount?: number;
+  exitMotion?: "min" | "close" | null;
   children: React.ReactNode;
 };
 
@@ -42,13 +43,35 @@ export default function PcWindow({
   onArrange,
   chromeToken = 0,
   bellCount = 0,
+  exitMotion = null,
   children,
 }: Props) {
   const [searchOn, setSearchOn] = useState(false);
   const [moreOn, setMoreOn] = useState(false);
+  const [menuShown, setMenuShown] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [live, setLive] = useState(false);
+  const [genie, setGenie] = useState<{ dx: number; dy: number } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  const activePhase = exitMotion === "close" ? "closing" : exitMotion === "min" ? "minimizing" : "idle";
+
+  useEffect(() => {
+    if (exitMotion !== "min") {
+      setGenie(null);
+      return;
+    }
+    const win = sectionRef.current?.getBoundingClientRect();
+    const dock = document.querySelector<HTMLElement>(`[data-dock-id="${app}"]`)?.getBoundingClientRect();
+    if (win && dock) {
+      setGenie({
+        dx: dock.left + dock.width / 2 - (win.left + win.width / 2),
+        dy: dock.top + dock.height / 2 - (win.top + win.height / 2),
+      });
+    } else if (win) {
+      setGenie({ dx: 0, dy: Math.max(120, window.innerHeight - (win.top + win.height / 2)) });
+    }
+  }, [exitMotion, app]);
 
   useEffect(() => {
     if (!chromeToken) return;
@@ -56,10 +79,19 @@ export default function PcWindow({
   }, [chromeToken]);
 
   useEffect(() => {
-    if (!moreOn) return;
-    const timer = window.setTimeout(() => {
-      sectionRef.current?.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')?.focus();
-    }, 0);
+    if (moreOn) {
+      setMenuShown(true);
+      const frameId = requestAnimationFrame(() => setMenuOpen(true));
+      const timer = window.setTimeout(() => {
+        sectionRef.current?.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')?.focus();
+      }, 0);
+      return () => {
+        cancelAnimationFrame(frameId);
+        window.clearTimeout(timer);
+      };
+    }
+    setMenuOpen(false);
+    const timer = window.setTimeout(() => setMenuShown(false), 160);
     return () => window.clearTimeout(timer);
   }, [moreOn]);
 
@@ -90,7 +122,7 @@ export default function PcWindow({
   const startDrag = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest("[data-ctl]")) return;
     onFocus();
-    if (maximized) return;
+    if (maximized || activePhase !== "idle") return;
     const origin = { x: e.clientX, y: e.clientY, fx: frame.x, fy: frame.y, w: frame.w, h: frame.h };
     trackPointer((ev) => {
       onFrame(
@@ -108,7 +140,7 @@ export default function PcWindow({
     e.stopPropagation();
     e.preventDefault();
     onFocus();
-    if (maximized) return;
+    if (maximized || activePhase !== "idle") return;
     const origin = { x: e.clientX, y: e.clientY, fx: frame.x, fy: frame.y, w: frame.w, h: frame.h };
     trackPointer((ev) => {
       const dx = ev.clientX - origin.x;
@@ -128,10 +160,24 @@ export default function PcWindow({
     });
   };
 
+  const runMenuItem = (run: () => void) => {
+    setMoreOn(false);
+    window.setTimeout(run, 140);
+  };
+
+  const phaseClass =
+    activePhase === "closing"
+      ? "pc-closing"
+      : activePhase === "minimizing" && genie
+        ? "pc-min"
+        : live
+          ? "pc-live"
+          : "pc-smooth";
+
   return (
     <section
       ref={sectionRef}
-      className={`pc-window absolute flex flex-col overflow-hidden ${live ? "pc-live" : "pc-smooth"}`}
+      className={`pc-window absolute flex flex-col overflow-hidden ${phaseClass}`}
       style={{
         left: frame.x,
         top: frame.y,
@@ -139,11 +185,15 @@ export default function PcWindow({
         height: frame.h,
         zIndex: z,
         borderRadius: 16,
+        ...(genie && activePhase === "minimizing"
+          ? ({ ["--dx" as string]: `${genie.dx}px`, ["--dy" as string]: `${genie.dy}px` } as React.CSSProperties)
+          : null),
       }}
       tabIndex={-1}
       data-active={focused ? "true" : "false"}
       data-window={app}
       onPointerDown={(event) => {
+        if (activePhase !== "idle") return;
         onFocus();
         const target = event.target as HTMLElement;
         if (!target.closest('[role="menu"]') && !target.closest("[aria-haspopup]")) setMoreOn(false);
@@ -153,6 +203,10 @@ export default function PcWindow({
       <header
         className="h-11 shrink-0 flex items-center px-3 bg-white/95 border-b border-black/[0.06] cursor-grab active:cursor-grabbing"
         onPointerDown={startDrag}
+        onDoubleClick={(event) => {
+          if ((event.target as HTMLElement).closest("[data-ctl]")) return;
+          onZoom();
+        }}
       >
         <div className="pc-lights flex items-center gap-0.5 w-[122px]" data-ctl>
           <button type="button" aria-label={`Close ${APP_LABEL[app]}`} className="w-6 h-6 inline-flex items-center justify-center" onClick={onClose}>
@@ -222,11 +276,11 @@ export default function PcWindow({
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
-                {moreOn && (
+                {menuShown && (
                   <div
                     role="menu"
                     aria-label={`${APP_LABEL[app]} window`}
-                    className="absolute right-0 top-8 w-44 rounded-xl bg-white text-[#1c1c1e] shadow-lg border border-black/5 py-1 text-[12px] z-10"
+                    className={`pc-menu-panel absolute right-0 top-8 w-44 z-10 ${menuOpen ? "open" : ""}`}
                     onKeyDown={(event) => {
                       const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
                       const list = Array.from(items);
@@ -254,10 +308,10 @@ export default function PcWindow({
                         key={label}
                         type="button"
                         role="menuitem"
-                        className={`w-full text-left px-3 py-1.5 hover:bg-[#f4f4f2] ${label === "Close" ? "text-[#b4233a]" : ""}`}
-                        onClick={() => {
-                          setMoreOn(false);
-                          run();
+                        className={`pc-mi ${label === "Close" ? "text-[#b4233a]" : ""}`}
+                        onClick={(event) => {
+                          event.currentTarget.classList.add("blink");
+                          runMenuItem(run);
                         }}
                       >
                         {label}

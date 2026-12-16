@@ -1105,8 +1105,15 @@ export function ProjectsApp({ ws, query, focus, onNotice }: Props) {
 export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, onOpenRecord, onNotice }: Props) {
   const [mode, setMode] = useState<"month" | "week" | "day" | "events">("month");
   const [cursor, setCursor] = useState(() => new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1));
+  const [monthSlide, setMonthSlide] = useState<"prev" | "next" | "">("");
   const [hidden, setHidden] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
+
+  const shiftMonth = (delta: number) => {
+    setMonthSlide(delta < 0 ? "prev" : "next");
+    setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+    window.setTimeout(() => setMonthSlide(""), 260);
+  };
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("WORK");
   const [eventDate, setEventDate] = useState(() => isoDay(calendarDate));
@@ -1410,10 +1417,10 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <button type="button" aria-label="Previous month" className="w-7 h-7 rounded-lg hover:bg-black/[0.05]" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
+            <button type="button" aria-label="Previous month" className="w-7 h-7 rounded-lg hover:bg-black/[0.05]" onClick={() => shiftMonth(-1)}>
               <ChevronLeft className="w-4 h-4 mx-auto" />
             </button>
-            <button type="button" aria-label="Next month" className="w-7 h-7 rounded-lg hover:bg-black/[0.05]" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
+            <button type="button" aria-label="Next month" className="w-7 h-7 rounded-lg hover:bg-black/[0.05]" onClick={() => shiftMonth(1)}>
               <ChevronRight className="w-4 h-4 mx-auto" />
             </button>
             <h2 className="text-[20px] font-semibold">
@@ -1461,7 +1468,11 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
                 <div key={d} className="text-center">{d}</div>
               ))}
             </div>
-            <div className="flex-1 grid grid-cols-7 grid-rows-6 gap-px bg-[#ececec] rounded-xl overflow-hidden border border-[#ececec]">
+            <div
+              className={`flex-1 grid grid-cols-7 grid-rows-6 gap-px bg-[#ececec] rounded-xl overflow-hidden border border-[#ececec] pc-cal-grid ${
+                monthSlide === "prev" ? "slide-prev" : monthSlide === "next" ? "slide-next" : ""
+              }`}
+            >
               {cells.map((day, i) => {
                 const date = day ? new Date(cursor.getFullYear(), cursor.getMonth(), day) : null;
                 const isToday = Boolean(date && sameDay(date, today));
@@ -1471,16 +1482,19 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
                 return (
                   <div
                     key={i}
-                    className={`bg-white text-left p-1 min-h-0 ${selected ? "ring-2 ring-inset ring-[#1f6b45]" : ""}`}
+                    className={`bg-white text-left p-1 min-h-0 ${selected ? "ring-2 ring-inset ring-[#1f6b45]" : ""} ${!day ? "opacity-55" : ""}`}
                   >
                     {day && date && (
                       <>
                         <button
                           type="button"
                           onClick={() => setCalendarDate(date)}
-                          className={`inline-flex w-6 h-6 items-center justify-center rounded-full text-[12px] font-semibold ${isToday ? "bg-[#1f6b45] text-white" : "text-[#1c1c1e]"}`}
+                          className={`pc-day-cell relative inline-flex w-6 h-6 items-center justify-center rounded-full text-[12px] font-semibold ${
+                            isToday ? "bg-[var(--pc-today)] text-white" : selected ? "bg-[var(--pc-accent)] text-white" : "text-[#1c1c1e]"
+                          }`}
                         >
-                          {day}
+                          {!isToday && !selected && <span className="pc-day-hover" />}
+                          <span className="relative z-[1]">{day}</span>
                         </button>
                         <div className="mt-0.5 space-y-0.5">
                           {ev.slice(0, 2).map((item) => {
