@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/lib/auth";
@@ -1115,6 +1115,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
     window.setTimeout(() => setMonthSlide(""), 260);
   };
   const [title, setTitle] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
   const [category, setCategory] = useState("WORK");
   const [eventDate, setEventDate] = useState(() => isoDay(calendarDate));
   const [startTime, setStartTime] = useState("09:00");
@@ -1153,7 +1154,25 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
     },
   ];
 
-  const eventActions = (projectId: string | null | undefined, sourceTaskId: string | null | undefined): OpenInAction[] => [
+  const eventActions = (
+    projectId: string | null | undefined,
+    sourceTaskId: string | null | undefined,
+    location?: string
+  ): OpenInAction[] => [
+    ...(location
+      ? [
+          {
+            id: "maps",
+            label: "Open in Maps",
+            run: () =>
+              onOpenRecord?.(
+                "maps",
+                { token: Date.now(), kind: "maps", place: location },
+                `Showing ${location} in Maps`
+              ),
+          },
+        ]
+      : []),
     {
       id: "tasks",
       label: "Open in Tasks",
@@ -1241,7 +1260,9 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
     ...ws.events.flatMap((event) => {
       const at = parseDate(event.startsAt);
       if (!at || hidden.includes((event.category || "PERSONAL").toUpperCase())) return [];
-      if (!matches(query, event.title, event.category, "event")) return [];
+      if (!matches(query, event.title, event.category, event.description, "event")) return [];
+      const locMatch = /location:\s*(.+)$/im.exec(event.description || "");
+      const location = locMatch?.[1]?.trim() || "";
       return [{
         key: `event-${event._id}`,
         title: event.title,
@@ -1249,7 +1270,8 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
         at,
         kindLabel: "Event",
         text: event.title,
-        actions: eventActions(event.projectId, event.sourceTaskId),
+        location,
+        actions: eventActions(event.projectId, event.sourceTaskId, location),
         record: `cal-event-${event._id}`,
         eventId: event._id,
       }];
@@ -1266,6 +1288,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
         at,
         kindLabel: "Task deadline",
         text: `Due · ${task.title}`,
+        location: "",
         actions: deadlineActions(task),
         record: `cal-${task._id}`,
         eventId: null as string | null,
@@ -1349,6 +1372,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
     }
     const id = await ws.createEvent({
       title: title.trim(),
+      description: eventLocation.trim() ? `Location: ${eventLocation.trim()}` : "",
       category,
       startsAt: toLocalIso(starts),
       endsAt: ends ? toLocalIso(ends) : null,
@@ -1360,6 +1384,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
     setCalendarDate(starts);
     setHighlightId(`event-${id}`);
     setTitle("");
+    setEventLocation("");
     setAdding(false);
     onNotice?.("Created the event", true);
   };
@@ -1446,8 +1471,9 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
           </div>
         </div>
         {adding && (
-          <form onSubmit={submit} className="mx-4 mb-2 flex gap-2">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Event title" className="flex-1 h-9 px-3 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none" />
+          <form onSubmit={submit} className="mx-4 mb-2 flex flex-wrap gap-2">
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Event title" className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none" />
+            <input value={eventLocation} onChange={(e) => setEventLocation(e.target.value)} placeholder="Location (optional)" className="w-[150px] h-9 px-2.5 rounded-lg bg-white border border-black/[0.06] text-[12px] outline-none" />
             <input type="date" aria-label="Event date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} className="h-9 px-2 rounded-lg bg-white border border-black/[0.06] text-[12px]" />
             <input type="time" aria-label="Start time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="h-9 px-2 rounded-lg bg-white border border-black/[0.06] text-[12px]" />
             <input type="time" aria-label="End time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="h-9 px-2 rounded-lg bg-white border border-black/[0.06] text-[12px]" />
@@ -1469,7 +1495,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
               ))}
             </div>
             <div
-              className={`flex-1 grid grid-cols-7 grid-rows-6 gap-px bg-[#ececec] rounded-xl overflow-hidden border border-[#ececec] pc-cal-grid ${
+              className={`flex-1 min-h-0 grid grid-cols-7 grid-rows-6 gap-px bg-[#ececec] rounded-xl overflow-hidden border border-[#ececec] pc-cal-surface pc-cal-grid ${
                 monthSlide === "prev" ? "slide-prev" : monthSlide === "next" ? "slide-next" : ""
               }`}
             >
@@ -1479,52 +1505,67 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
                 const selected = Boolean(date && sameDay(date, calendarDate));
                 const ev = day ? eventsOn(day) : [];
                 const dayBills = day ? billsOn(day) : [];
+                const combinedCount = ev.length + dayBills.length;
+                const shownEvents = dayBills.length > 0 ? ev.slice(0, 1) : ev.slice(0, 2);
+                const shownBills = shownEvents.length >= 2 ? [] : dayBills.slice(0, 1);
+                const shownTotal = shownEvents.length + shownBills.length;
+                const hiddenCount = Math.max(0, combinedCount - shownTotal);
                 return (
                   <div
                     key={i}
-                    className={`bg-white text-left p-1 min-h-0 ${selected ? "ring-2 ring-inset ring-[#1f6b45]" : ""} ${!day ? "opacity-55" : ""}`}
+                    onClick={() => {
+                      if (date) setCalendarDate(date);
+                    }}
+                    className={`pc-cal-cell bg-white text-left p-1 min-h-0 overflow-hidden flex flex-col ${selected ? "ring-2 ring-inset ring-[#1f6b45]" : ""} ${!day ? "opacity-45" : "cursor-pointer"}`}
                   >
                     {day && date && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => setCalendarDate(date)}
-                          className={`pc-day-cell relative inline-flex w-6 h-6 items-center justify-center rounded-full text-[12px] font-semibold ${
-                            isToday ? "bg-[var(--pc-today)] text-white" : selected ? "bg-[var(--pc-accent)] text-white" : "text-[#1c1c1e]"
-                          }`}
-                        >
-                          {!isToday && !selected && <span className="pc-day-hover" />}
-                          <span className="relative z-[1]">{day}</span>
-                        </button>
-                        <div className="mt-0.5 space-y-0.5">
-                          {ev.slice(0, 2).map((item) => {
+                        <div className="shrink-0 flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCalendarDate(date);
+                            }}
+                            className={`pc-day-cell relative inline-flex w-5 h-5 items-center justify-center rounded-full text-[11px] font-semibold ${
+                              isToday ? "bg-[var(--pc-today)] text-white" : selected ? "bg-[var(--pc-accent)] text-white" : "text-[#1c1c1e]"
+                            }`}
+                          >
+                            {!isToday && !selected && <span className="pc-day-hover" />}
+                            <span className="relative z-[1]">{day}</span>
+                          </button>
+                          {hiddenCount > 0 && (
+                            <span className="text-[9.5px] font-semibold text-[#8e8e93] pr-0.5">
+                              +{hiddenCount}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex-1 min-h-0 overflow-hidden space-y-0.5">
+                          {shownEvents.map((item) => {
                             const meta = categoryMeta(item.category);
                             return (
                               <div
                                 key={item.key}
                                 data-record={item.record}
-                                className={`rounded ${highlightId === item.key ? "ring-2 ring-[#1f6b45]" : ""}`}
+                                className={`rounded overflow-hidden ${highlightId === item.key ? "ring-1 ring-[#1f6b45]" : ""}`}
                               >
-                                <OpenInMenu actions={item.actions} ariaLabel={`Open ${item.title} in another app`}>
-                                  <p className="truncate text-[10px] font-semibold px-1 rounded" style={{ background: meta.soft, color: meta.color }}>
+                                <OpenInMenu compact actions={item.actions} ariaLabel={`Open ${item.title} in another app`}>
+                                  <p className="truncate text-[10px] leading-[15px] font-semibold px-1 rounded" style={{ background: meta.soft, color: meta.color }}>
                                     {item.text}
                                   </p>
                                 </OpenInMenu>
                               </div>
                             );
                           })}
-                          {dayBills.slice(0, 1).map((bill) => (
-                            <div key={bill._id} data-record={`cal-bill-${bill._id}`}>
-                              <OpenInMenu actions={billLinks(bill)} ariaLabel={`Open ${bill.title} in Money`}>
-                                <p className="truncate text-[10px] font-semibold px-1 rounded bg-[#fff3c4] text-[#8a5a00]">
+                          {shownBills.map((bill) => (
+                            <div key={bill._id} data-record={`cal-bill-${bill._id}`} className="rounded overflow-hidden">
+                              <OpenInMenu compact actions={billLinks(bill)} ariaLabel={`Open ${bill.title} in Money`}>
+                                <p className="truncate text-[10px] leading-[15px] font-semibold px-1 rounded bg-[#fff3c4] text-[#8a5a00]">
                                   Bill · {bill.title}
                                 </p>
                               </OpenInMenu>
                             </div>
                           ))}
-                          {ev.length + dayBills.length > 2 && (
-                            <p className="text-[10px] text-[#8e8e93] px-1">+{ev.length + dayBills.length - 2} more</p>
-                          )}
                         </div>
                       </>
                     )}
@@ -1552,6 +1593,9 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
                         {item.kindLabel} · {meta.label}
                       </p>
                       <p className="text-[12px] font-semibold leading-snug">{item.title}</p>
+                      {item.location && (
+                        <p className="text-[10.5px] text-[#8e8e93] truncate">{item.location}</p>
+                      )}
                     </OpenInMenu>
                     {item.eventId && (
                       <button type="button" className="mt-1 text-[11px] font-semibold text-[#1f6b45]" onClick={() => beginEdit(item.eventId as string)}>
@@ -1596,7 +1640,7 @@ export function CalendarApp({ ws, query, calendarDate, setCalendarDate, focus, o
                   .filter((item) => sameDay(item.at, day))
                   .map((item) => (
                     <div key={item.key} data-record={item.record} className="mb-1">
-                      <OpenInMenu actions={item.actions} ariaLabel={`Open ${item.title} in another app`}>
+                      <OpenInMenu compact actions={item.actions} ariaLabel={`Open ${item.title} in another app`}>
                         <p className="text-[10px] font-semibold rounded px-1 py-0.5 truncate" style={{ background: categoryMeta(item.category).soft, color: categoryMeta(item.category).color }}>
                           {item.title}
                         </p>
@@ -2025,8 +2069,27 @@ export function NotesApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const rows = ws.notes.filter((n) => matches(query, n.title, n.content));
+
+  const openNoteTab = (id: string) => {
+    setOpenTabs((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setSelectedId(id);
+  };
+
+  const closeNoteTab = (id: string) => {
+    setOpenTabs((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx < 0) return prev;
+      const next = prev.filter((item) => item !== id);
+      if (selectedId === id) {
+        const neighbour = next[idx] ?? next[idx - 1] ?? null;
+        setSelectedId(neighbour);
+      }
+      return next;
+    });
+  };
 
   const openNoteInTasks = async (note: NoteItem) => {
     if (busyId) return;
@@ -2075,8 +2138,10 @@ export function NotesApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
       setContent("");
       return;
     }
+    setOpenTabs((prev) => (prev.includes(focus.noteId) ? prev : [...prev, focus.noteId]));
     setSelectedId(focus.noteId);
   }, [focus]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -2086,54 +2151,149 @@ export function NotesApp({ ws, query, focus, onOpenRecord, onNotice }: Props) {
       setContent("");
     }
   };
+
+  const activeNote = selectedId ? ws.notes.find((n) => n._id === selectedId) || null : null;
+
   return (
-    <div className="h-full flex flex-col min-h-0 p-4">
-      <h2 className="text-[22px] font-semibold mb-3">Notes</h2>
-      <form onSubmit={submit} className="mb-3 space-y-2">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="w-full h-9 px-3 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none" />
-        <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Write a note" className="w-full h-16 px-3 py-2 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none resize-none" />
-        <button type="submit" className={greenBtn}>Save note</button>
-      </form>
-      <ul className="flex-1 overflow-auto space-y-1.5">
-        {rows.map((note) => (
-          <li
-            key={note._id}
-            data-record={`note-${note._id}`}
-            className={`pc-note rounded-xl px-3 py-2 ${
-              selectedId === note._id ? "bg-[#fff3c4] border border-[#e4c56a]" : "bg-[#fff8e8] border border-[#f0e2b8]"
-            }`}
-          >
-            <OpenInMenu
-              className="flex items-start gap-2"
-              actions={[{ id: "tasks", label: "Open in Tasks", run: () => void openNoteInTasks(note) }]}
-              ariaLabel={`Open ${note.title || "note"} in Tasks`}
+    <div className="h-full flex flex-col min-h-0">
+      <div
+        role="tablist"
+        aria-label="Open note tabs"
+        className="pc-tabbar shrink-0 flex items-center px-2 gap-0.5 border-b border-black/[0.08]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={selectedId === null}
+          onClick={() => setSelectedId(null)}
+          className={`pc-tab max-w-[140px] ${selectedId === null ? "active" : ""}`}
+        >
+          <span className="truncate text-[11.5px] font-medium">All Notes</span>
+        </button>
+        {openTabs.map((tabId) => {
+          const note = ws.notes.find((n) => n._id === tabId);
+          if (!note) return null;
+          const active = selectedId === tabId;
+          return (
+            <div
+              key={tabId}
+              role="tab"
+              aria-selected={active}
+              tabIndex={0}
+              onClick={() => setSelectedId(tabId)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedId(tabId);
+                }
+              }}
+              className={`pc-tab group ${active ? "active" : ""}`}
             >
-              <button type="button" onClick={() => setSelectedId(note._id)} className="min-w-0 flex-1 text-left">
-                <p className="text-[13px] font-semibold">{note.title}</p>
-                {note.content && <p className="text-[12px] text-[#6e6e73] mt-0.5 line-clamp-3">{note.content}</p>}
+              <span className="truncate text-[11.5px] font-medium flex-1">
+                {note.title || "Untitled note"}
+              </span>
+              <button
+                type="button"
+                aria-label={`Close ${note.title || "note"} tab`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeNoteTab(tabId);
+                }}
+                className="pc-tab-close inline-flex items-center justify-center w-4 h-4 rounded hover:bg-black/10"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          aria-label="New note"
+          onClick={() => setSelectedId(null)}
+          className="ml-auto w-6 h-6 rounded-md inline-flex items-center justify-center text-[#6e6e73] hover:bg-black/[0.06] shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {activeNote ? (
+        <div className="flex-1 min-h-0 flex flex-col p-4 overflow-auto">
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div>
+              <h2 className="text-[20px] font-semibold">{activeNote.title || "Untitled note"}</h2>
+              <p className="text-[11px] text-[#8e8e93] mt-0.5">{activeNote.category || "GENERAL"}</p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className={greenBtn}
+                onClick={() => void openNoteInTasks(activeNote)}
+              >
+                Open in Tasks
               </button>
               <button
                 type="button"
-                aria-label={`Delete ${note.title || "note"}`}
-                className="shrink-0 w-7 h-7 rounded-md text-[#b4233a] hover:bg-[#fdecee] inline-flex items-center justify-center"
-                onClick={async () => {
-                  if (!window.confirm(`Delete “${note.title || "this note"}”?`)) return;
-                  const ok = await ws.deleteNote(note._id);
-                  if (ok) {
-                    if (selectedId === note._id) setSelectedId(null);
-                    onNotice?.("Note deleted");
-                  } else {
-                    onNotice?.("Could not delete that note", false);
-                  }
-                }}
+                className="h-8 px-2.5 rounded-lg border border-black/[0.08] text-[12px] font-medium hover:bg-black/[0.04]"
+                onClick={() => closeNoteTab(activeNote._id)}
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                Back to All Notes
               </button>
-            </OpenInMenu>
-          </li>
-        ))}
-        {!rows.length && <li className="text-[13px] text-[#8e8e93]">No notes yet.</li>}
-      </ul>
+            </div>
+          </div>
+          <div className="flex-1 rounded-2xl bg-white border border-black/[0.05] p-4 text-[13.5px] leading-relaxed whitespace-pre-wrap">
+            {activeNote.content || "No content."}
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col min-h-0 p-4">
+          <h2 className="text-[22px] font-semibold mb-3">Notes</h2>
+          <form onSubmit={submit} className="mb-3 space-y-2">
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="w-full h-9 px-3 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none" />
+            <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Write a note" className="w-full h-16 px-3 py-2 rounded-lg bg-white border border-black/[0.06] text-[13px] outline-none resize-none" />
+            <button type="submit" className={greenBtn}>Save note</button>
+          </form>
+          <ul className="flex-1 overflow-auto space-y-1.5">
+            {rows.map((note) => (
+              <li
+                key={note._id}
+                data-record={`note-${note._id}`}
+                className={`pc-note rounded-xl px-3 py-2 ${
+                  selectedId === note._id ? "bg-[#fff3c4] border border-[#e4c56a]" : "bg-[#fff8e8] border border-[#f0e2b8]"
+                }`}
+              >
+                <OpenInMenu
+                  className="flex items-start gap-2"
+                  actions={[{ id: "tasks", label: "Open in Tasks", run: () => void openNoteInTasks(note) }]}
+                  ariaLabel={`Open ${note.title || "note"} in Tasks`}
+                >
+                  <button type="button" onClick={() => openNoteTab(note._id)} className="min-w-0 flex-1 text-left">
+                    <p className="text-[13px] font-semibold">{note.title}</p>
+                    {note.content && <p className="text-[12px] text-[#6e6e73] mt-0.5 line-clamp-3">{note.content}</p>}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${note.title || "note"}`}
+                    className="shrink-0 w-7 h-7 rounded-md text-[#b4233a] hover:bg-[#fdecee] inline-flex items-center justify-center"
+                    onClick={async () => {
+                      if (!window.confirm(`Delete “${note.title || "this note"}”?`)) return;
+                      const ok = await ws.deleteNote(note._id);
+                      if (ok) {
+                        closeNoteTab(note._id);
+                        onNotice?.("Note deleted");
+                      } else {
+                        onNotice?.("Could not delete that note", false);
+                      }
+                    }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </OpenInMenu>
+              </li>
+            ))}
+            {!rows.length && <li className="text-[13px] text-[#8e8e93]">No notes yet.</li>}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

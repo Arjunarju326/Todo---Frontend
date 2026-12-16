@@ -152,6 +152,55 @@ body {
 }
 .pc-window.pc-live {
   transition: none;
+  will-change: transform;
+}
+body.pc-is-dragging {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+body.pc-is-dragging iframe,
+body.pc-is-dragging .gm-style {
+  pointer-events: none !important;
+}
+.pc-tabbar {
+  height: 29px;
+  background: rgba(238, 238, 240, 0.85);
+}
+.pc-tab {
+  flex: 1 1 0;
+  min-width: 72px;
+  max-width: 210px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #555558;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.pc-tab:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.pc-tab.active {
+  background: #ffffff;
+  color: #1c1c1e;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.pc-tab-close {
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+.pc-tab:hover .pc-tab-close,
+.pc-tab.active .pc-tab-close {
+  opacity: 0.75;
+}
+.pc-tab-close:hover {
+  opacity: 1 !important;
+}
+.pc-dock-dot {
+  background: rgba(29, 29, 31, 0.8);
 }
 .pc-window.pc-closing {
   animation: pc-window-out 200ms var(--ease-in) forwards;
@@ -665,6 +714,58 @@ body {
 .pc-root.pc-dark .pc-window .bg-\[\#fff3c4\].text-\[\#8a5a00\] {
   background-color: #3a3420;
   color: #f0d48a;
+}
+.pc-root.pc-dark .pc-dock-dot {
+  background: rgba(255, 255, 255, 0.85);
+}
+.pc-root.pc-dark .pc-tabbar {
+  background: rgba(34, 34, 37, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+.pc-root.pc-dark .pc-tab {
+  color: #aeaeb2;
+}
+.pc-root.pc-dark .pc-tab:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.pc-root.pc-dark .pc-tab.active {
+  background: #2f2f33;
+  color: #f5f5f7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.pc-root.pc-dark .pc-cal-surface {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+.pc-root.pc-dark .pc-cal-cell {
+  background-color: #242427;
+}
+.pc-root.pc-dark .pc-window input,
+.pc-root.pc-dark .pc-window select,
+.pc-root.pc-dark .pc-window textarea {
+  color: #f5f5f7;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.pc-root.pc-dark .pc-window .border-black\/\[0\.06\],
+.pc-root.pc-dark .pc-window .border-black\/\[0\.05\],
+.pc-root.pc-dark .pc-window .border-black\/\[0\.08\] {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.pc-root.pc-dark .pc-grip::after {
+  border-right-color: rgba(255, 255, 255, 0.35);
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+}
+.pc-root.pc-dark .pc-window .text-\[\#1f6b45\]:not(.bg-\[\#1f6b45\]) {
+  color: #54c787;
+}
+.pc-root.pc-dark .pc-window .bg-\[\#e7eee8\],
+.pc-root.pc-dark .pc-window .bg-\[\#e7f4ec\] {
+  background-color: rgba(84, 199, 135, 0.16);
+}
+.pc-root.pc-dark .pc-window .hover\:bg-black\/\[0\.04\]:hover,
+.pc-root.pc-dark .pc-window .hover\:bg-black\/\[0\.05\]:hover,
+.pc-root.pc-dark .pc-window .hover\:bg-black\/\[0\.06\]:hover {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 .df-card {

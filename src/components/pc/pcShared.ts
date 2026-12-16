@@ -10,7 +10,8 @@ export type DeskFocus =
   | { token: number; kind: "niva"; question: string }
   | { token: number; kind: "calendar-task"; taskId: string }
   | { token: number; kind: "calendar-event"; eventId: string }
-  | { token: number; kind: "bill"; billId: string };
+  | { token: number; kind: "bill"; billId: string }
+  | { token: number; kind: "maps"; place?: string };
 
 export type AppId =
   | "tasks"
@@ -21,6 +22,7 @@ export type AppId =
   | "habits"
   | "growth"
   | "niva"
+  | "maps"
   | "settings";
 
 export type TaskItem = {
@@ -151,6 +153,7 @@ export const APP_LABEL: Record<AppId, string> = {
   habits: "Habits",
   growth: "Growth",
   niva: "Niva",
+  maps: "Maps",
   settings: "Settings",
 };
 
@@ -162,6 +165,7 @@ export const DESKTOP_APPS: AppId[] = [
   "notes",
   "habits",
   "growth",
+  "maps",
   "niva",
 ];
 
@@ -174,6 +178,7 @@ export const DOCK_APPS: AppId[] = [
   "notes",
   "habits",
   "growth",
+  "maps",
   "settings",
 ];
 

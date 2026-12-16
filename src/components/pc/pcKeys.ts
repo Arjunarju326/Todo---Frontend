@@ -59,7 +59,7 @@ export function matchDesktopAction(event: KeyboardEvent): DesktopAction | null {
   if (key === "m") return event.shiftKey ? "restore" : "minimize";
   if (key === "w") return "close";
   if (key === "z") return "zoom";
-  const digit = Number(event.key);
+  const digit = event.key === "0" ? 10 : Number(event.key);
   if (digit >= 1 && digit <= LAUNCH_APPS.length) return { launch: LAUNCH_APPS[digit - 1] };
   const move = event.shiftKey ? "resize" : "move";
   if (event.key === "ArrowLeft") return `${move}-left` as DesktopAction;
@@ -70,7 +70,7 @@ export function matchDesktopAction(event: KeyboardEvent): DesktopAction | null {
 }
 
 export function launchHint(index: number) {
-  return `Ctrl Alt ${index + 1}`;
+  return `Ctrl Alt ${index === 9 ? 0 : index + 1}`;
 }
 
 export function appLaunchLabel(id: AppId, index: number) {

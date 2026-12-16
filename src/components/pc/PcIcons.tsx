@@ -104,6 +104,16 @@ function Glyph({ id }: { id: AppId }) {
       </svg>
     );
   }
+  if (id === "maps") {
+    return (
+      <svg viewBox="0 0 24 24" width="70%" height="70%" fill="none">
+        <path d="M3.5 6.2 9 4l6 2.2L20.5 4v13.8L15 20l-6-2.2-5.5 2.2V6.2Z" fill="#d9efe3" stroke="#1f6b45" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M9 4v13.8M15 6.2V20" stroke="#1f6b45" strokeWidth="1.3" />
+        <path d="M12 13.4c1.9-2.1 2.8-3.5 2.8-5A2.8 2.8 0 1 0 9.2 8.4c0 1.5.9 2.9 2.8 5Z" fill="#e15b64" stroke="#ffffff" strokeWidth="1" />
+        <circle cx="12" cy="8.3" r="1" fill="#ffffff" />
+      </svg>
+    );
+  }
   return (
     <svg {...common}>
       <circle cx="12" cy="12" r="3" />
@@ -121,6 +131,7 @@ const TILE: Record<AppId, string> = {
   habits: "bg-gradient-to-b from-[#6fbf78] to-[#2f8a4a] text-white",
   growth: "bg-gradient-to-b from-[#b7a4e6] to-[#7d62c4] text-white",
   niva: "bg-gradient-to-b from-[#1f8f86] to-[#146e62] text-white",
+  maps: "bg-gradient-to-b from-[#e9f5ee] to-[#cbe4d5] text-[#1f6b45]",
   settings: "bg-gradient-to-b from-[#e8e8ea] to-[#c8c8cc] text-[#3a3a3c]",
 };
 

@@ -16,6 +16,7 @@ import {
   SettingsApp,
   TasksApp,
 } from "./PcApps";
+import { MapsApp } from "./PcMaps";
 import { useWorkspace } from "./useWorkspace";
 import PcSearch from "./PcSearch";
 import { OpenInMenu } from "./OpenInMenu";
@@ -43,23 +44,41 @@ type Win = Frame & {
 
 type ExitMotion = Partial<Record<AppId, "min" | "close">>;
 
+function normalizeZOrder(list: Win[], frontId?: AppId): Win[] {
+  const ordered = [...list].sort((a, b) => a.z - b.z);
+  if (frontId) {
+    const idx = ordered.findIndex((w) => w.id === frontId);
+    if (idx >= 0) {
+      const [item] = ordered.splice(idx, 1);
+      ordered.push(item);
+    }
+  }
+  return ordered.map((w, i) => ({ ...w, z: 10 + i }));
+}
+
+function dockSafeHeight() {
+  const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+  return vh < 740 ? 92 : 104;
+}
+
 function preset(id: AppId): Frame {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const top = 46;
+  const top = 38;
   const left = 112;
   const availW = Math.max(480, vw - left - 28);
-  const availH = Math.max(360, vh - top - 108);
+  const availH = Math.max(340, vh - top - dockSafeHeight());
   const presets: Record<AppId, Frame> = {
     calendar: { x: left, y: top, w: Math.min(860, availW * 0.74), h: Math.min(680, availH) },
-    money: { x: left + 40, y: top + 18, w: Math.min(900, Math.max(760, availW * 0.66)), h: Math.min(640, availH) },
-    tasks: { x: left, y: top + 8, w: Math.min(980, Math.max(760, availW * 0.72)), h: Math.min(680, availH) },
-    projects: { x: left + 48, y: top + 20, w: Math.min(900, Math.max(740, availW * 0.66)), h: Math.min(640, availH) },
-    notes: { x: left + 36, y: top + 24, w: Math.min(520, availW * 0.48), h: Math.min(500, availH) },
-    habits: { x: left + 56, y: top + 32, w: Math.min(520, availW * 0.46), h: Math.min(500, availH) },
-    growth: { x: left + 28, y: top + 18, w: Math.min(620, availW * 0.52), h: Math.min(540, availH) },
-    niva: { x: Math.max(left, (vw - 520) / 2), y: top + 16, w: Math.min(480, availW), h: Math.min(580, availH) },
-    settings: { x: Math.max(left, Math.round((vw - 840) / 2)), y: top + 16, w: Math.min(840, availW), h: Math.min(620, availH) },
+    money: { x: left + 40, y: top + 14, w: Math.min(900, Math.max(720, availW * 0.66)), h: Math.min(640, availH) },
+    tasks: { x: left, y: top + 6, w: Math.min(960, Math.max(720, availW * 0.72)), h: Math.min(660, availH) },
+    projects: { x: left + 48, y: top + 16, w: Math.min(900, Math.max(720, availW * 0.66)), h: Math.min(640, availH) },
+    notes: { x: left + 36, y: top + 18, w: Math.min(640, availW * 0.56), h: Math.min(540, availH) },
+    habits: { x: left + 56, y: top + 24, w: Math.min(540, availW * 0.48), h: Math.min(500, availH) },
+    growth: { x: left + 28, y: top + 16, w: Math.min(640, availW * 0.54), h: Math.min(540, availH) },
+    maps: { x: left + 32, y: top + 12, w: Math.min(940, Math.max(700, availW * 0.72)), h: Math.min(640, availH) },
+    niva: { x: Math.max(left, (vw - 520) / 2), y: top + 14, w: Math.min(480, availW), h: Math.min(580, availH) },
+    settings: { x: Math.max(left, Math.round((vw - 840) / 2)), y: top + 14, w: Math.min(840, availW), h: Math.min(620, availH) },
   };
   const frame = presets[id];
   return {
@@ -126,9 +145,9 @@ function nivaDetail(): { host: Frame; niva: Frame } {
 function zoomed(): Frame {
   return {
     x: 108,
-    y: 42,
-    w: Math.max(480, window.innerWidth - 132),
-    h: Math.max(360, window.innerHeight - 148),
+    y: 36,
+    w: Math.max(480, window.innerWidth - 128),
+    h: Math.max(340, window.innerHeight - 36 - dockSafeHeight()),
   };
 }
 
@@ -137,7 +156,8 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   const { look } = usePcDesktop();
   const ws = useWorkspace();
   const [windows, setWindows] = useState<Win[]>([]);
-  const zRef = useRef(12);
+  const [viewportH, setViewportH] = useState<number>(() => (typeof window === "undefined" ? 800 : window.innerHeight));
+  const exitTimersRef = useRef<Partial<Record<AppId, number>>>({});
   const [menu, setMenu] = useState<string | null>(null);
   const [menuPanel, setMenuPanel] = useState<string | null>(null);
   const [menuOpenClass, setMenuOpenClass] = useState(false);
@@ -179,6 +199,34 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const timers = exitTimersRef.current;
+    const onResize = () => {
+      setViewportH(window.innerHeight);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setWindows((prev) =>
+        prev.map((w) => {
+          if (w.maximized) return { ...w, ...zoomed() };
+          const maxW = Math.max(320, vw - 16);
+          const maxH = Math.max(240, vh - 42);
+          const nextW = Math.min(w.w, maxW);
+          const nextH = Math.min(w.h, maxH);
+          const nextX = Math.max(8, Math.min(w.x, Math.max(8, vw - nextW - 8)));
+          const nextY = Math.max(30, Math.min(w.y, Math.max(30, vh - 72)));
+          return { ...w, x: nextX, y: nextY, w: nextW, h: nextH };
+        })
+      );
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      Object.values(timers).forEach((timerId) => {
+        if (timerId) window.clearTimeout(timerId);
+      });
+    };
   }, []);
 
   useEffect(() => {
@@ -241,17 +289,29 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   }, [ws.bills]);
   const focused = [...windows].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0];
 
+  const cancelExit = (id: AppId) => {
+    const timer = exitTimersRef.current[id];
+    if (timer) {
+      window.clearTimeout(timer);
+      delete exitTimersRef.current[id];
+    }
+    setExitMotion((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const openApp = (id: AppId) => {
+    cancelExit(id);
     setMenu(null);
     setCalPopover(false);
     setBounceId(id);
     window.setTimeout(() => setBounceId((cur) => (cur === id ? null : cur)), 900);
     if (id === "calendar") {
+      cancelExit("tasks");
       const stack = calendarStack();
-      zRef.current += 1;
-      const tasksZ = zRef.current;
-      zRef.current += 1;
-      const calendarZ = zRef.current;
       setWindows((prev) => {
         const place = (app: "calendar" | "tasks", frame: Frame, z: number) => {
           const existing = prev.find((w) => w.id === app);
@@ -265,7 +325,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
           };
         };
         const rest = prev.filter((w) => w.id !== "calendar" && w.id !== "tasks");
-        return [...rest, place("tasks", stack.tasks, tasksZ), place("calendar", stack.calendar, calendarZ)];
+        return normalizeZOrder([...rest, place("tasks", stack.tasks, 98), place("calendar", stack.calendar, 99)]);
       });
       return;
     }
@@ -276,11 +336,8 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
           .filter((w) => !w.minimized && (w.id === "tasks" || w.id === "projects"))
           .sort((a, b) => b.z - a.z)[0];
         const hostId: "tasks" | "projects" = openHost?.id === "projects" ? "projects" : "tasks";
+        cancelExit(hostId);
         const stack = nivaStack();
-        zRef.current += 1;
-        const hostZ = zRef.current;
-        zRef.current += 1;
-        const nivaZ = zRef.current;
         const place = (app: AppId, frame: Frame, z: number) => {
           const existing = prev.find((w) => w.id === app);
           return {
@@ -293,18 +350,16 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
           };
         };
         const rest = prev.filter((w) => w.id !== hostId && w.id !== "niva");
-        return [...rest, place(hostId, stack.host, hostZ), place("niva", stack.niva, nivaZ)];
+        return normalizeZOrder([...rest, place(hostId, stack.host, 98), place("niva", stack.niva, 99)]);
       });
       return;
     }
-    zRef.current += 1;
-    const z = zRef.current;
     setWindows((prev) => {
       const existing = prev.find((w) => w.id === id);
-      if (existing) {
-        return prev.map((w) => (w.id === id ? { ...w, minimized: false, z } : w));
-      }
-      return [...prev, { id, ...preset(id), z, minimized: false, maximized: false, query: "" }];
+      const next = existing
+        ? prev.map((w) => (w.id === id ? { ...w, minimized: false } : w))
+        : [...prev, { id, ...preset(id), z: 99, minimized: false, maximized: false, query: "" }];
+      return normalizeZOrder(next, id);
     });
   };
 
@@ -341,110 +396,109 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
   };
 
   const focusWindow = (id: AppId) => {
-    zRef.current += 1;
-    patch(id, { z: zRef.current });
+    setWindows((prev) => {
+      const target = prev.find((w) => w.id === id);
+      if (!target) return prev;
+      const top = [...prev].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0];
+      if (top?.id === id) return prev;
+      return normalizeZOrder(prev, id);
+    });
   };
 
   const raiseWindow = (id: AppId) => {
-    zRef.current += 1;
     setChromeFocus({ id, token: Date.now() });
-    patch(id, { z: zRef.current, minimized: false });
+    setWindows((prev) =>
+      normalizeZOrder(
+        prev.map((w) => (w.id === id ? { ...w, minimized: false } : w)),
+        id
+      )
+    );
   };
 
   const finishMinimize = (id: AppId) => {
+    delete exitTimersRef.current[id];
     setExitMotion((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
     minimizedStack.current = [...minimizedStack.current.filter((app) => app !== id), id];
-    patch(id, { minimized: true });
-    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
-    if (next) setChromeFocus({ id: next.id, token: Date.now() });
-    notify(`Minimized ${APP_LABEL[id]}`);
+    setWindows((prev) => {
+      const updated = prev.map((w) => (w.id === id ? { ...w, minimized: true } : w));
+      const next = updated.filter((win) => !win.minimized).sort((a, b) => b.z - a.z)[0];
+      if (next) setChromeFocus({ id: next.id, token: Date.now() });
+      return updated;
+    });
   };
 
-  const minimizeFront = () => {
-    if (!focused) {
-      notify("No window to minimize", false);
-      return;
-    }
-    const id = focused.id;
+  const startMinimize = (id: AppId) => {
     if (exitMotion[id]) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       finishMinimize(id);
       return;
     }
     setExitMotion((prev) => ({ ...prev, [id]: "min" }));
-    window.setTimeout(() => finishMinimize(id), 550);
+    exitTimersRef.current[id] = window.setTimeout(() => finishMinimize(id), 520);
+  };
+
+  const minimizeFront = () => {
+    if (!focused) return;
+    startMinimize(focused.id);
   };
 
   const restoreLast = () => {
     const id = [...minimizedStack.current].reverse().find((app) => windows.some((win) => win.id === app && win.minimized));
-    if (!id) {
-      notify("No minimized window to restore", false);
-      return;
-    }
+    if (!id) return;
     openApp(id);
     setChromeFocus({ id, token: Date.now() });
-    notify(`Restored ${APP_LABEL[id]}`);
   };
 
   const finishClose = (id: AppId) => {
+    delete exitTimersRef.current[id];
     setExitMotion((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
-    const next = windows.filter((win) => !win.minimized && win.id !== id).sort((a, b) => b.z - a.z)[0];
-    setWindows((prev) => prev.filter((win) => win.id !== id));
-    if (next) setChromeFocus({ id: next.id, token: Date.now() });
-    notify(`Closed ${APP_LABEL[id]}`);
+    setWindows((prev) => {
+      const remaining = normalizeZOrder(prev.filter((win) => win.id !== id));
+      const next = remaining.filter((win) => !win.minimized).sort((a, b) => b.z - a.z)[0];
+      if (next) setChromeFocus({ id: next.id, token: Date.now() });
+      return remaining;
+    });
   };
 
-  const closeFront = () => {
-    if (!focused) {
-      notify("No window to close", false);
-      return;
-    }
-    const id = focused.id;
+  const startClose = (id: AppId) => {
     if (exitMotion[id]) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       finishClose(id);
       return;
     }
     setExitMotion((prev) => ({ ...prev, [id]: "close" }));
-    window.setTimeout(() => finishClose(id), 200);
+    exitTimersRef.current[id] = window.setTimeout(() => finishClose(id), 180);
+  };
+
+  const closeFront = () => {
+    if (!focused) return;
+    startClose(focused.id);
   };
 
   const zoomFront = () => {
     const win = focused && windows.find((item) => item.id === focused.id);
-    if (!win) {
-      notify("No window to zoom", false);
-      return;
-    }
+    if (!win) return;
     if (win.maximized && win.before) {
       patch(win.id, { ...win.before, maximized: false, before: undefined });
-      notify(`Restored ${APP_LABEL[win.id]}`);
       return;
     }
     patch(win.id, { ...zoomed(), maximized: true, before: { x: win.x, y: win.y, w: win.w, h: win.h } });
-    notify(`Zoomed ${APP_LABEL[win.id]}`);
   };
 
   const nudgeFront = (dx: number, dy: number, dw = 0, dh = 0) => {
     const win = focused && windows.find((item) => item.id === focused.id);
-    if (!win) {
-      notify("No window to move", false);
-      return;
-    }
-    if (win.maximized) {
-      notify("Zoom the window back before moving it", false);
-      return;
-    }
+    if (!win || win.maximized) return;
     patch(win.id, {
       x: Math.max(8, Math.min(window.innerWidth - 120, win.x + dx)),
-      y: Math.max(36, Math.min(window.innerHeight - 80, win.y + dy)),
+      y: Math.max(30, Math.min(window.innerHeight - 80, win.y + dy)),
       w: Math.max(420, Math.min(window.innerWidth - 16, win.w + dw)),
       h: Math.max(320, Math.min(window.innerHeight - 40, win.h + dh)),
     });
@@ -452,14 +506,10 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
 
   const cycleWindows = (direction: 1 | -1) => {
     const open = windows.filter((win) => !win.minimized).sort((a, b) => a.z - b.z);
-    if (open.length < 2) {
-      notify(open.length ? `${APP_LABEL[open[0].id]} is the only open window` : "No open window", false);
-      return;
-    }
+    if (open.length < 2) return;
     const index = Math.max(0, open.findIndex((win) => win.id === focused?.id));
     const next = open[(index + direction + open.length) % open.length];
     raiseWindow(next.id);
-    notify(APP_LABEL[next.id]);
   };
 
   const streak = ws.habits.reduce((max, h) => Math.max(max, Number(h.streak || 0)), 0);
@@ -549,6 +599,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
     if (win.id === "notes") return <NotesApp {...props} />;
     if (win.id === "habits") return <HabitsApp {...props} />;
     if (win.id === "growth") return <GrowthApp {...props} />;
+    if (win.id === "maps") return <MapsApp {...props} />;
     if (win.id === "niva") {
       const { onOpenRecord: _openRecord, onNotice: _notice, ...nivaProps } = props;
       return (
@@ -588,7 +639,6 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
             minimizedStack.current = [...minimizedStack.current.filter((id) => id !== win.id), win.id];
           });
           setWindows((prev) => prev.map((win) => ({ ...win, minimized: true })));
-          notify("Showing the desktop");
         },
       },
     ],
@@ -691,7 +741,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
         </div>
       )}
 
-      <header className="pc-menu pc-ink absolute inset-x-0 top-0 h-[28px] z-50 flex items-center px-3 gap-1 text-[13px]">
+      <header className="pc-menu pc-ink absolute inset-x-0 top-0 h-[28px] z-[70] flex items-center px-3 gap-1 text-[13px]">
         <span className="font-bold tracking-tight px-1.5">Dayflow</span>
         {focused && (
           <span className="font-semibold px-1.5">{APP_LABEL[focused.id]}</span>
@@ -993,7 +1043,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
         </div>
       </header>
 
-      <div className="absolute left-5 top-[54px] bottom-[96px] z-[5] flex flex-col justify-start gap-3 w-[72px]">
+      <div className="absolute left-5 top-[48px] bottom-[94px] z-[5] flex flex-col flex-wrap content-start gap-y-2.5 gap-x-3 max-w-[164px]">
         {DESKTOP_APPS.map((id, index) => (
           <button
             key={id}
@@ -1172,24 +1222,8 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
             onQuery={(query) => patch(win.id, { query })}
             onFocus={() => focusWindow(win.id)}
             exitMotion={exitMotion[win.id] || null}
-            onClose={() => {
-              if (exitMotion[win.id]) return;
-              if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                finishClose(win.id);
-                return;
-              }
-              setExitMotion((prev) => ({ ...prev, [win.id]: "close" }));
-              window.setTimeout(() => finishClose(win.id), 200);
-            }}
-            onMinimize={() => {
-              if (exitMotion[win.id]) return;
-              if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                finishMinimize(win.id);
-                return;
-              }
-              setExitMotion((prev) => ({ ...prev, [win.id]: "min" }));
-              window.setTimeout(() => finishMinimize(win.id), 550);
-            }}
+            onClose={() => startClose(win.id)}
+            onMinimize={() => startMinimize(win.id)}
             onZoom={() => {
               if (focused?.id !== win.id) focusWindow(win.id);
               if (win.maximized && win.before) {
@@ -1197,6 +1231,9 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               } else {
                 patch(win.id, { ...zoomed(), maximized: true, before: { x: win.x, y: win.y, w: win.w, h: win.h } });
               }
+            }}
+            onRestoreDrag={(restored) => {
+              patch(win.id, { ...restored, maximized: false, before: undefined });
             }}
             onArrange={() => {
               focusWindow(win.id);
@@ -1261,7 +1298,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
 
       <nav
         ref={dockRef}
-        className="pc-dock absolute left-1/2 -translate-x-1/2 bottom-3.5 z-40 flex gap-1.5 px-2 py-1.5 rounded-[22px]"
+        className="pc-dock absolute left-1/2 -translate-x-1/2 bottom-2.5 z-[60] flex gap-1.5 px-2.5 py-1.5 rounded-[20px]"
         aria-label="Dock"
         onPointerMove={(event) => {
           if (dockRaf.current) cancelAnimationFrame(dockRaf.current);
@@ -1276,7 +1313,8 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
         {DOCK_APPS.map((id, index) => {
           const running = windows.some((w) => w.id === id);
           const launchIndex = LAUNCH_APPS.indexOf(id);
-          const base = Math.round((id === "niva" ? 50 : 46) * (look.dockSize === "compact" ? 0.78 : look.dockSize === "large" ? 1.22 : 1));
+          const viewportScale = viewportH < 720 ? 0.84 : viewportH < 820 ? 0.92 : 1;
+          const base = Math.round((id === "niva" ? 48 : 44) * viewportScale * (look.dockSize === "compact" ? 0.78 : look.dockSize === "large" ? 1.18 : 1));
           const scale = dockScales[index] || 1;
           const size = Math.round(base * scale);
           return (
@@ -1286,7 +1324,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               data-dock-id={id}
               aria-label={launchIndex >= 0 ? appLaunchLabel(id, launchIndex) : `Open ${APP_LABEL[id]}`}
               aria-current={focused?.id === id ? "true" : undefined}
-              aria-keyshortcuts={launchIndex >= 0 ? `Control+Alt+${launchIndex + 1}` : undefined}
+              aria-keyshortcuts={launchIndex >= 0 ? `Control+Alt+${launchIndex === 9 ? 0 : launchIndex + 1}` : undefined}
               onClick={() => {
                 const win = windows.find((item) => item.id === id);
                 if (win && !win.minimized && focused?.id === id) {
@@ -1312,7 +1350,7 @@ export default function PcDesktop({ onLogout }: { onLogout: () => void }) {
               <span className={`pc-dock-tip ${dockTip === index ? "show" : ""}`}>{APP_LABEL[id]}</span>
               <AppTile id={id} size={size} dock />
               {running && (
-                <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1d1d1f]/80" />
+                <span className="pc-dock-dot absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full" />
               )}
             </button>
           );
